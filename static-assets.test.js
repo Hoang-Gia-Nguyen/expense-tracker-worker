@@ -10,13 +10,13 @@ function createEnv(assetResponse = new Response('asset', { status: 200 })) {
 }
 
 describe('Static Assets binding', () => {
-  it('rewrites page routes to their index documents', async () => {
+  it('passes page routes directly to ASSETS', async () => {
     const env = createEnv();
     const response = await worker.fetch(new Request('http://localhost/summary'), env);
 
     expect(response.status).toBe(200);
     const assetRequest = env.ASSETS.fetch.mock.calls[0][0];
-    expect(new URL(assetRequest.url).pathname).toBe('/summary/index.html');
+    expect(new URL(assetRequest.url).pathname).toBe('/summary');
   });
 
   it('passes regular static asset requests through to ASSETS', async () => {
@@ -43,7 +43,7 @@ describe('Static Assets binding', () => {
     const response = await worker.fetch(new Request('http://localhost/'), env);
 
     expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe('http://localhost/expense');
+    expect(response.headers.get('Location')).toBe('http://localhost/expense/');
     expect(env.ASSETS.fetch).not.toHaveBeenCalled();
   });
 

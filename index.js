@@ -20,25 +20,8 @@ router.all('*', cloudflareAccessMiddleware);
 
 // Root redirect
 router.get('/', (request) => {
-  return Response.redirect(`${new URL(request.url).origin}/expense`, 302);
+  return Response.redirect(`${new URL(request.url).origin}/expense/`, 302);
 });
-
-// Rewrite top-level routes to their index documents through the Static Assets binding.
-const staticRoutes = [ '/investments','/expense', '/summary', '/insights', '/big-expenses'];
-staticRoutes.forEach(path => {
-  router.all(path, async (request, env, context) => {
-    const url = new URL(request.url);
-    url.pathname = `${path}/index.html`;
-    return serveAsset(new Request(url, request), request, env, context);
-  });
-});
-
-async function serveAsset(assetRequest, originalRequest, env, context) {
-  if (!env.ASSETS) {
-    return errorHandlerMiddleware(new Error('Static Assets binding is not configured'), originalRequest, env, context);
-  }
-  return env.ASSETS.fetch(assetRequest);
-}
 
 // Mount API routers
 router.all('/api/expense', expensesRouter.fetch);
@@ -53,7 +36,10 @@ router.all('/api/big-expenses*', bigExpensesRouter.fetch); // Mount big expenses
 // Fallback to 404
 router.all('*', (request, env, context) => {
   if (!new URL(request.url).pathname.startsWith('/api/')) {
-    return serveAsset(request, request, env, context);
+    if (!env.ASSETS) {
+      return errorHandlerMiddleware(new Error('Static Assets binding is not configured'), request, env, context);
+    }
+    return env.ASSETS.fetch(request);
   }
   return errorHandlerMiddleware(new Error('Not Found'), request, env, context);
 });

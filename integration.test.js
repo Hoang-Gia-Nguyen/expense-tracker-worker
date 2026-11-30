@@ -40,6 +40,11 @@ describe('API Integration Tests (real D1)', () => {
       compatibilityFlags: ['nodejs_compat'],
       compatibilityDate: '2025-07-27',
       bindings: { APP_ENV: 'development', ALLOW_UNAUTHENTICATED_LOCAL: 'true' },
+      assets: {
+        directory: path.join(PROJECT_ROOT, 'public'),
+        binding: 'ASSETS',
+        routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
+      },
       d1Databases: { D1_DATABASE: 'test-db' },
     });
 
@@ -60,6 +65,22 @@ describe('API Integration Tests (real D1)', () => {
   afterAll(async () => {
     await mf.dispose();
   });
+
+  it.each(['expense', 'summary', 'insights', 'big-expenses', 'investments'])(
+    'serves the %s page after canonicalizing its URL',
+    async (page) => {
+      const url = new URL(`http://localhost/${page}?month=06`);
+      const redirect = await mf.dispatchFetch(url, { redirect: 'manual' });
+      expect(redirect.status).toBe(307);
+      const target = new URL(redirect.headers.get('Location'), url);
+      expect(target.href).toBe(`http://localhost/${page}/?month=06`);
+
+      const response = await mf.dispatchFetch(target, { redirect: 'manual' });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toContain('text/html');
+      expect(await response.text()).toBe(fs.readFileSync(path.join(PROJECT_ROOT, 'public', page, 'index.html'), 'utf8'));
+    },
+  );
 
   it('GET /api/expense returns expenses for a valid month with correct casing', async () => {
     const res = await mf.dispatchFetch('http://localhost/api/expense?year=2025&month=06');

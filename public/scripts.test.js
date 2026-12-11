@@ -27,6 +27,14 @@ function buildHTML() {
     </select>
     <button id="add-expense-btn" disabled>Add</button>
 
+    <input id="receipt-file-input" type="file" />
+    <input id="receipt-camera-input" type="file" capture="environment" />
+    <button id="choose-receipt-btn">Choose file</button>
+    <button id="capture-receipt-btn">Take photo</button>
+    <button id="scan-receipt-btn" disabled>Extract</button>
+    <div id="receipt-scan-status"></div>
+    <div id="receipt-scan-results"></div>
+
     <input id="month-picker" />
     <select id="category-filter">
       <option value="All">All</option>
@@ -197,7 +205,14 @@ async function bootApp({
     modifyAmountInput: document.getElementById('modify-amount'),
     modifyDescriptionInput: document.getElementById('modify-description'),
     modifyCategoryInput: document.getElementById('modify-category'),
-    confirmModifyBtn: document.getElementById('confirm-modify-btn')
+    confirmModifyBtn: document.getElementById('confirm-modify-btn'),
+    receiptFileInput: document.getElementById('receipt-file-input'),
+    receiptCameraInput: document.getElementById('receipt-camera-input'),
+    chooseReceiptBtn: document.getElementById('choose-receipt-btn'),
+    captureReceiptBtn: document.getElementById('capture-receipt-btn'),
+    receiptScanBtn: document.getElementById('scan-receipt-btn'),
+    receiptScanStatus: document.getElementById('receipt-scan-status'),
+    receiptScanResults: document.getElementById('receipt-scan-results')
   };
 
   const app = createExpenseTrackerApp(domElements); // Initialize the app
@@ -497,6 +512,48 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
 
     // Form date reset back to "today" (2025-08-09 in our mocked clock)
     expect(document.getElementById('date').value).toBe('2025-08-09');
+
+    cleanup();
+  });
+
+  it('fills the expense form from an extracted receipt item', async () => {
+    const { document, app, cleanup } = await bootApp();
+
+    app.fillExpenseFromReceipt({
+      date: '2025-08-08',
+      amount: 125000,
+      description: 'Corner Market',
+      category: 'Food',
+    });
+
+    expect(document.getElementById('date').value).toBe('2025-08-08');
+    expect(document.getElementById('amount').value).toBe('125.000');
+    expect(document.getElementById('description').value).toBe('Corner Market');
+    expect(document.getElementById('category').value).toBe('Food');
+    expect(document.getElementById('add-expense-btn').disabled).toBe(false);
+
+    cleanup();
+  });
+
+  it('opens the file or camera picker and enables extraction after selection', async () => {
+    const { document, app, cleanup } = await bootApp();
+    const fileInput = document.getElementById('receipt-file-input');
+    const cameraInput = document.getElementById('receipt-camera-input');
+    const fileClick = vi.spyOn(fileInput, 'click').mockImplementation(() => {});
+    const cameraClick = vi.spyOn(cameraInput, 'click').mockImplementation(() => {});
+
+    document.getElementById('choose-receipt-btn').click();
+    document.getElementById('capture-receipt-btn').click();
+
+    expect(fileClick).toHaveBeenCalledOnce();
+    expect(cameraClick).toHaveBeenCalledOnce();
+
+    app.selectReceiptFile(
+      { name: 'receipt.jpg', type: 'image/jpeg', size: 1024 },
+      fileInput,
+    );
+    expect(document.getElementById('scan-receipt-btn').disabled).toBe(false);
+    expect(document.getElementById('receipt-scan-status').textContent).toContain('receipt.jpg');
 
     cleanup();
   });

@@ -10,7 +10,9 @@
   "env": {
     "production": {
       "vars": {
-        "APP_ENV": "production"
+        "APP_ENV": "production",
+        "AI_API_URL": "https://ai-pc2.dolly-leaffish.ts.net/v1",
+        "AI_MODEL": "gpt-6.2-astra"
       },
       "routes": [
         {
@@ -38,7 +40,9 @@
     "development": {
       "vars": {
         "APP_ENV": "development",
-        "ALLOW_UNAUTHENTICATED_LOCAL": "true"
+        "ALLOW_UNAUTHENTICATED_LOCAL": "true",
+        "AI_API_URL": "https://ai-pc2.dolly-leaffish.ts.net/v1",
+        "AI_MODEL": "gpt-6.2-astra"
       },
       "d1_databases": [
         {
@@ -53,7 +57,9 @@
     },
     "staging": {
       "vars": {
-        "APP_ENV": "staging"
+        "APP_ENV": "staging",
+        "AI_API_URL": "https://ai-pc2.dolly-leaffish.ts.net/v1",
+        "AI_MODEL": "gpt-6.2-astra"
       },
       "routes": [
         {

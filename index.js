@@ -11,6 +11,7 @@ import { configRouter } from './src/routes/api/config'; // Import config router
 import { bigExpensesRouter } from './src/routes/bigExpenses'; // Import big expenses router
 import { goldPriceRouter } from './src/routes/goldPrice'; // Import gold price router
 import { investmentsRouter } from './src/routes/investments'; // Import investments router
+import { invoiceExtractionRouter } from './src/routes/invoice';
 
 const router = Router();
 
@@ -30,6 +31,7 @@ router.all('/api/insights', insightsRouter.fetch);
 router.all('/api/investments*', investmentsRouter.fetch);
 router.all('/api/gold-price', goldPriceRouter.fetch);
 router.all('/api/config', configRouter.fetch); // Mount config router
+router.all('/api/expenses/extract', invoiceExtractionRouter.fetch);
 router.all('/api/expenses/category', expensesRouter.fetch);
 router.all('/api/big-expenses*', bigExpensesRouter.fetch); // Mount big expenses router
 

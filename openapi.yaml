@@ -104,6 +104,45 @@ paths:
         '204':
           description: No content, CORS headers are sent.
 
+  /api/expenses/extract:
+    post:
+      summary: Extract expenses from a receipt image
+      description: Sends a receipt image to the configured vision model and returns normalized expense rows for review.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: JPEG, PNG, or WebP receipt image up to 8 MB.
+                categories:
+                  type: string
+                  description: JSON array containing the user's currently allowed expense categories.
+              required:
+                - image
+                - categories
+      responses:
+        '200':
+          description: Normalized expense rows extracted from the receipt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptExtractionResponse'
+        '400':
+          description: Invalid or missing multipart fields.
+        '413':
+          description: Receipt image exceeds the size limit.
+        '415':
+          description: Receipt image type is unsupported.
+        '502':
+          description: The AI provider could not complete the extraction.
+        '503':
+          description: AI_API_KEY is not configured.
+
   /api/summary:
     get:
       summary: Get monthly spending by category
@@ -340,6 +379,16 @@ components:
         - amount
         - description
         - category
+    ReceiptExtractionResponse:
+      type: object
+      properties:
+        merchant:
+          type: string
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewExpense'
     InsightsResponse:
       type: object
       properties:

@@ -13,6 +13,8 @@ ANALYSIS.md
 
 SUMMARY_SUGGESTIONS.md
 coverage/
+.dev.vars
+.dev.vars.*
 
 # Agent artifacts
 .agents/

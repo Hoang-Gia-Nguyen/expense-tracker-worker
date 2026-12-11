@@ -45,12 +45,15 @@ export function createExpenseTrackerApp(domElements) {
         startOfMonthSummaryDiv, budgetedSummaryDiv, otherSpendingSummaryDiv, chartCanvas, burndownCanvas,
         deleteConfirmModal, deleteModalBody, confirmDeleteBtn, deleteAmountInput, deleteWarning,
         modifyExpenseModal, modifyExpenseForm, modifyExpenseIdInput, modifyDateInput,
-        modifyAmountInput, modifyDescriptionInput, modifyCategoryInput, confirmModifyBtn
+        modifyAmountInput, modifyDescriptionInput, modifyCategoryInput, confirmModifyBtn,
+        receiptFileInput, receiptCameraInput, chooseReceiptBtn, captureReceiptBtn,
+        receiptScanBtn, receiptScanStatus, receiptScanResults
     } = domElements;
 
     let expenseChart = null;
     let burndownChart = null;
     let allExpensesForMonth = [];
+    let selectedReceiptFile = null;
 
     const today = new Date();
     const todayString = today.toISOString().split('T')[0];
@@ -93,6 +96,147 @@ export function createExpenseTrackerApp(domElements) {
         }
 
         return allValid;
+    }
+
+    function setReceiptStatus(message, variant = 'secondary') {
+        receiptScanStatus.textContent = message;
+        receiptScanStatus.className = `form-text mt-2 text-${variant}`;
+    }
+
+    function setReceiptBusy(busy) {
+        receiptFileInput.disabled = busy;
+        receiptCameraInput.disabled = busy;
+        chooseReceiptBtn.disabled = busy;
+        captureReceiptBtn.disabled = busy;
+        receiptScanBtn.disabled = busy || !selectedReceiptFile;
+        receiptScanBtn.textContent = busy ? 'Reading receipt...' : 'Extract expenses';
+    }
+
+    function selectReceiptFile(file, sourceInput) {
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            selectedReceiptFile = null;
+            setReceiptStatus('Choose a JPEG, PNG, or WebP image.', 'danger');
+            setReceiptBusy(false);
+            return;
+        }
+        if (file.size > 8 * 1024 * 1024) {
+            selectedReceiptFile = null;
+            setReceiptStatus('Receipt image must be 8 MB or smaller.', 'danger');
+            setReceiptBusy(false);
+            return;
+        }
+
+        selectedReceiptFile = file;
+        const otherInput = sourceInput === receiptFileInput ? receiptCameraInput : receiptFileInput;
+        otherInput.value = '';
+        receiptScanResults.replaceChildren();
+        setReceiptStatus(`${file.name} selected.`);
+        setReceiptBusy(false);
+    }
+
+    function fillExpenseFromReceipt(item) {
+        dateInput.value = item.date || todayString;
+        amountInput.value = formatNumber(String(item.amount));
+        descriptionInput.value = item.description;
+
+        const categoryExists = Array.from(categoryInput.options)
+            .some(option => option.value === item.category);
+        if (!categoryExists && item.category) {
+            categoryInput.add(new Option(item.category, item.category));
+        }
+        categoryInput.value = item.category;
+
+        checkFormValidity();
+        descriptionInput.focus();
+        setReceiptStatus('Expense fields filled. Review them, then add the expense.', 'success');
+    }
+
+    function renderReceiptItems(receipt) {
+        receiptScanResults.replaceChildren();
+        if (!receipt.items?.length) {
+            setReceiptStatus('No readable expenses were found in this image.', 'warning');
+            return;
+        }
+
+        const title = document.createElement('div');
+        title.className = 'fw-semibold mb-2';
+        title.textContent = `${receipt.items.length} expense${receipt.items.length === 1 ? '' : 's'} found`;
+        receiptScanResults.appendChild(title);
+
+        const list = document.createElement('div');
+        list.className = 'list-group';
+        receipt.items.forEach((item) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-3 text-start';
+
+            const details = document.createElement('span');
+            const description = document.createElement('span');
+            description.className = 'd-block fw-semibold';
+            description.textContent = item.description;
+            const metadata = document.createElement('span');
+            metadata.className = 'd-block small text-secondary';
+            metadata.textContent = `${item.date} · ${item.category}`;
+            details.append(description, metadata);
+
+            const amount = document.createElement('span');
+            amount.className = 'fw-bold text-nowrap';
+            amount.textContent = new Intl.NumberFormat('vi-VN', {
+                style: 'currency',
+                currency: 'VND',
+            }).format(item.amount);
+
+            button.append(details, amount);
+            button.addEventListener('click', () => fillExpenseFromReceipt(item));
+            list.appendChild(button);
+        });
+        receiptScanResults.appendChild(list);
+
+        fillExpenseFromReceipt(receipt.items[0]);
+        if (receipt.items.length > 1) {
+            setReceiptStatus('First expense filled. Choose another result to fill it into the form.', 'success');
+        }
+    }
+
+    async function extractReceipt() {
+        const file = selectedReceiptFile;
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            setReceiptStatus('Choose a JPEG, PNG, or WebP image.', 'danger');
+            return;
+        }
+        if (file.size > 8 * 1024 * 1024) {
+            setReceiptStatus('Receipt image must be 8 MB or smaller.', 'danger');
+            return;
+        }
+
+        receiptScanResults.replaceChildren();
+        setReceiptBusy(true);
+        setReceiptStatus('Reading receipt...');
+
+        const formData = new FormData();
+        formData.append('image', file);
+        formData.append('categories', JSON.stringify(getCategories()));
+
+        try {
+            const response = await fetch('/api/expenses/extract', {
+                method: 'POST',
+                body: formData,
+            });
+            const responseText = await response.text();
+            if (!response.ok) {
+                throw new Error(responseText || `Receipt extraction failed (${response.status}).`);
+            }
+
+            const receipt = JSON.parse(responseText);
+            renderReceiptItems(receipt);
+        } catch (error) {
+            console.error('Error extracting receipt:', error);
+            setReceiptStatus(error.message || 'Could not read this receipt. Try another image.', 'danger');
+        } finally {
+            setReceiptBusy(false);
+        }
     }
 
 
@@ -654,6 +798,15 @@ export function createExpenseTrackerApp(domElements) {
 
     monthPicker.addEventListener('change', fetchExpensesForMonth);
     categoryFilter.addEventListener('change', applyFilter); // Just apply the filter locally
+    chooseReceiptBtn.addEventListener('click', () => receiptFileInput.click());
+    captureReceiptBtn.addEventListener('click', () => receiptCameraInput.click());
+    receiptFileInput.addEventListener('change', () => {
+        selectReceiptFile(receiptFileInput.files?.[0], receiptFileInput);
+    });
+    receiptCameraInput.addEventListener('change', () => {
+        selectReceiptFile(receiptCameraInput.files?.[0], receiptCameraInput);
+    });
+    receiptScanBtn.addEventListener('click', extractReceipt);
     expenseForm.addEventListener('submit', addExpense);
     expenseList.addEventListener('click', (e) => {
         const btn = e.target.closest('button');
@@ -705,6 +858,9 @@ export function createExpenseTrackerApp(domElements) {
         applyFilter,
         formatNumber,
         getProgressBarColor,
+        extractReceipt,
+        fillExpenseFromReceipt,
+        selectReceiptFile,
         validateDeleteConfirmation
     };
 }
@@ -756,7 +912,14 @@ document.addEventListener('DOMContentLoaded', () => {
         modifyAmountInput: document.getElementById('modify-amount'),
         modifyDescriptionInput: document.getElementById('modify-description'),
         modifyCategoryInput: document.getElementById('modify-category'),
-        confirmModifyBtn: document.getElementById('confirm-modify-btn')
+        confirmModifyBtn: document.getElementById('confirm-modify-btn'),
+        receiptFileInput: document.getElementById('receipt-file-input'),
+        receiptCameraInput: document.getElementById('receipt-camera-input'),
+        chooseReceiptBtn: document.getElementById('choose-receipt-btn'),
+        captureReceiptBtn: document.getElementById('capture-receipt-btn'),
+        receiptScanBtn: document.getElementById('scan-receipt-btn'),
+        receiptScanStatus: document.getElementById('receipt-scan-status'),
+        receiptScanResults: document.getElementById('receipt-scan-results')
     };
     const app = createExpenseTrackerApp(domElements);
 

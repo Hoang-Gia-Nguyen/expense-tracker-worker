@@ -58,6 +58,30 @@
         <div class="card">
             <div class="card-body">
                 <h5 class="card-title">Add New Expense</h5>
+                <div class="mb-4">
+                    <div class="form-label fw-semibold">Scan receipt</div>
+                    <input type="file" class="d-none" id="receipt-file-input"
+                        accept="image/jpeg,image/png,image/webp">
+                    <input type="file" class="d-none" id="receipt-camera-input"
+                        accept="image/jpeg,image/png,image/webp" capture="environment">
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-outline-primary" id="choose-receipt-btn">
+                            <i class="bi bi-folder2-open me-1"></i>Choose file
+                        </button>
+                        <button type="button" class="btn btn-outline-primary" id="capture-receipt-btn">
+                            <i class="bi bi-camera me-1"></i>Take photo
+                        </button>
+                        <button type="button" class="btn btn-outline-primary" id="scan-receipt-btn" disabled>
+                            Extract expenses
+                        </button>
+                    </div>
+                    <div class="form-text" id="receipt-scan-help">
+                        Choose a JPEG, PNG, or WebP image up to 8 MB, or use the camera on your phone.
+                    </div>
+                    <div class="form-text mt-2" id="receipt-scan-status" role="status" aria-live="polite"></div>
+                    <div id="receipt-scan-results" class="mt-3"></div>
+                </div>
+                <hr class="mb-4">
                 <form id="expense-form">
                     <div class="row">
                         <div class="col-md-6 mb-3">

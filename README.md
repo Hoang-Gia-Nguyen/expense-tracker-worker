@@ -2,6 +2,8 @@
 
 Expense Tracker Worker is a serverless application that records personal spending. It serves a small static front end and exposes a JSON API backed by a Cloudflare D1 database.
 
+The expense page can also send a receipt photo to a vision model, extract normalized expense rows, and fill the expense form for review before saving.
+
 ## Project structure
 ```
 /
@@ -71,6 +73,21 @@ npx wrangler secret put CF_ACCESS_TEAM_DOMAIN --env production
 npx wrangler secret put CF_ACCESS_AUD --env production
 npx wrangler secret put CF_ACCESS_TEAM_DOMAIN --env staging
 npx wrangler secret put CF_ACCESS_AUD --env staging
+```
+
+### Receipt AI
+
+The provider URL and model are configured in `wrangler.jsonc`. Add the provider API key as a Worker secret in each deployed environment:
+
+```bash
+npx wrangler secret put AI_API_KEY --env production
+npx wrangler secret put AI_API_KEY --env staging
+```
+
+For local development, create an ignored `.dev.vars` file:
+
+```dotenv
+AI_API_KEY=your-provider-api-key
 ```
 
 `CF_ACCESS_TEAM_DOMAIN` is the Access team host without `https://` (for example, `my-team.cloudflareaccess.com`). `CF_ACCESS_AUD` is the audience tag from that environment's Access application. Production and staging requests fail closed with `503` until both values are configured. Do not set `ALLOW_UNAUTHENTICATED_LOCAL` outside the development environment.

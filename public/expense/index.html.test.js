@@ -74,4 +74,21 @@ describe('index.html structure', () => {
     expect(cardList.id).toBe('expense-card-list');
   });
 
+  it('includes receipt capture controls', () => {
+    const fileInput = document.getElementById('receipt-file-input');
+    const cameraInput = document.getElementById('receipt-camera-input');
+    const chooseButton = document.getElementById('choose-receipt-btn');
+    const cameraButton = document.getElementById('capture-receipt-btn');
+    const scanButton = document.getElementById('scan-receipt-btn');
+    expect(fileInput).toBeTruthy();
+    expect(fileInput.getAttribute('type')).toBe('file');
+    expect(fileInput.hasAttribute('capture')).toBe(false);
+    expect(cameraInput).toBeTruthy();
+    expect(cameraInput.getAttribute('capture')).toBe('environment');
+    expect(chooseButton).toBeTruthy();
+    expect(cameraButton).toBeTruthy();
+    expect(scanButton).toBeTruthy();
+    expect(scanButton.disabled).toBe(true);
+  });
+
 });

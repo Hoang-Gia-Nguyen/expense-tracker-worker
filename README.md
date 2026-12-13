@@ -2,7 +2,7 @@
 
 Expense Tracker Worker is a serverless application that records personal spending. It serves a small static front end and exposes a JSON API backed by a Cloudflare D1 database.
 
-The expense page can also send a receipt photo to a vision model, extract normalized expense rows, and fill the expense form for review before saving.
+The expense page can send one or more receipt photos to a vision model in the background. Each image is extracted independently, and the resulting expenses are added automatically so they can be edited afterwards.
 
 ## Project structure
 ```

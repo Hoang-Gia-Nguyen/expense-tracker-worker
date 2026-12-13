@@ -11,7 +11,7 @@ const DEFAULT_AI_API_URL = 'https://ai-pc2.dolly-leaffish.ts.net/v1';
 const DEFAULT_AI_MODEL = 'gpt-6.2-astra';
 const MAX_RECEIPT_BYTES = 8 * 1024 * 1024;
 const MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024;
-const PROVIDER_TIMEOUT_MS = 45_000;
+const PROVIDER_TIMEOUT_MS = 180_000;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const CategoriesSchema = z.array(

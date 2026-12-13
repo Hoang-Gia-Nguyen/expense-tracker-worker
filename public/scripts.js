@@ -7,6 +7,10 @@ import { applyThemeToChart } from './chartTheme.js';
 import { escapeHtml, safeColor } from './escapeHtml.js';
 
 const apiUrl = '/api/expense';
+const ALLOWED_RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_RECEIPT_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_RECEIPT_IMAGES = 12;
+const RECEIPT_SCAN_CONCURRENCY = 2;
 let monthlyBudgetFn = () => getBudgets();
 let totalBudgetFn = () => getTotalBudget();
 let categoryConfigFn = () => {
@@ -53,7 +57,8 @@ export function createExpenseTrackerApp(domElements) {
     let expenseChart = null;
     let burndownChart = null;
     let allExpensesForMonth = [];
-    let selectedReceiptFile = null;
+    let receiptScanItems = [];
+    let nextReceiptScanItemId = 1;
 
     const today = new Date();
     const todayString = today.toISOString().split('T')[0];
@@ -103,123 +108,243 @@ export function createExpenseTrackerApp(domElements) {
         receiptScanStatus.className = `form-text mt-2 text-${variant}`;
     }
 
-    function setReceiptBusy(busy) {
-        receiptFileInput.disabled = busy;
-        receiptCameraInput.disabled = busy;
-        chooseReceiptBtn.disabled = busy;
-        captureReceiptBtn.disabled = busy;
-        receiptScanBtn.disabled = busy || !selectedReceiptFile;
-        receiptScanBtn.textContent = busy ? 'Reading receipt...' : 'Extract expenses';
+    function syncReceiptButton() {
+        const queuedCount = receiptScanItems.filter(item => item.status === 'queued').length;
+        const processingCount = receiptScanItems.filter(item => item.status === 'processing').length;
+        receiptScanBtn.disabled = queuedCount === 0 || processingCount > 0;
+        if (processingCount > 0) {
+            receiptScanBtn.textContent = 'Scanning...';
+        } else if (queuedCount > 0) {
+            receiptScanBtn.textContent = `Scan & add ${queuedCount} image${queuedCount === 1 ? '' : 's'}`;
+        } else {
+            receiptScanBtn.textContent = 'Scan & add';
+        }
     }
 
-    function selectReceiptFile(file, sourceInput) {
-        if (!file) return;
-        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-            selectedReceiptFile = null;
-            setReceiptStatus('Choose a JPEG, PNG, or WebP image.', 'danger');
-            setReceiptBusy(false);
-            return;
-        }
-        if (file.size > 8 * 1024 * 1024) {
-            selectedReceiptFile = null;
-            setReceiptStatus('Receipt image must be 8 MB or smaller.', 'danger');
-            setReceiptBusy(false);
+    function refreshReceiptSummary() {
+        const queuedCount = receiptScanItems.filter(item => item.status === 'queued').length;
+        const processingCount = receiptScanItems.filter(item => item.status === 'processing').length;
+        const completedItems = receiptScanItems.filter(item => ['done', 'partial'].includes(item.status));
+        const failedCount = receiptScanItems.filter(item => item.status === 'error').length;
+        const addedCount = completedItems.reduce((total, item) => total + item.addedItems.length, 0);
+
+        if (processingCount > 0 || queuedCount > 0) {
+            const parts = [];
+            if (processingCount > 0) {
+                parts.push(`${processingCount} image${processingCount === 1 ? '' : 's'} processing in the background`);
+            }
+            if (queuedCount > 0) {
+                parts.push(`${queuedCount} image${queuedCount === 1 ? '' : 's'} waiting`);
+            }
+            setReceiptStatus(`${parts.join('. ')}. You can keep using this page or add more photos.`);
             return;
         }
 
-        selectedReceiptFile = file;
-        const otherInput = sourceInput === receiptFileInput ? receiptCameraInput : receiptFileInput;
-        otherInput.value = '';
+        if (completedItems.length > 0 || failedCount > 0) {
+            const addedText = `${addedCount} expense${addedCount === 1 ? '' : 's'} added automatically`;
+            if (failedCount > 0) {
+                setReceiptStatus(
+                    `${addedText}. ${failedCount} image${failedCount === 1 ? '' : 's'} could not be read.`,
+                    addedCount > 0 ? 'warning' : 'danger',
+                );
+            } else {
+                setReceiptStatus(`${addedText}. Edit any result in the expense list if needed.`, 'success');
+            }
+        }
+    }
+
+    function createReceiptResultRow(scanItem) {
+        const row = document.createElement('div');
+        row.className = 'list-group-item';
+
+        const header = document.createElement('div');
+        header.className = 'd-flex justify-content-between align-items-start gap-3';
+
+        const name = document.createElement('span');
+        name.className = 'fw-semibold text-break';
+        name.textContent = scanItem.file.name;
+
+        const badge = document.createElement('span');
+        badge.className = 'badge text-bg-secondary text-nowrap';
+        header.append(name, badge);
+        row.appendChild(header);
+
+        if (scanItem.status === 'queued') {
+            badge.textContent = 'Ready';
+            const removeButton = document.createElement('button');
+            removeButton.type = 'button';
+            removeButton.className = 'btn btn-link btn-sm px-0 mt-1';
+            removeButton.textContent = 'Remove';
+            removeButton.addEventListener('click', () => {
+                receiptScanItems = receiptScanItems.filter(item => item.id !== scanItem.id);
+                renderReceiptScanItems();
+                refreshReceiptSummary();
+            });
+            row.appendChild(removeButton);
+            return row;
+        }
+
+        if (scanItem.status === 'processing') {
+            badge.textContent = 'Processing';
+            badge.className = 'badge text-bg-primary text-nowrap';
+            const progress = document.createElement('div');
+            progress.className = 'small text-secondary mt-1';
+            progress.textContent = 'Reading the image in the background...';
+            row.appendChild(progress);
+            return row;
+        }
+
+        if (scanItem.status === 'done') {
+            badge.textContent = scanItem.addedItems.length > 0 ? 'Added' : 'No expenses';
+            badge.className = scanItem.addedItems.length > 0
+                ? 'badge text-bg-success text-nowrap'
+                : 'badge text-bg-warning text-nowrap';
+        } else if (scanItem.status === 'partial') {
+            badge.textContent = 'Partially added';
+            badge.className = 'badge text-bg-warning text-nowrap';
+        } else {
+            badge.textContent = 'Failed';
+            badge.className = 'badge text-bg-danger text-nowrap';
+        }
+
+        if (scanItem.addedItems.length > 0) {
+            const list = document.createElement('div');
+            list.className = 'small mt-2';
+            scanItem.addedItems.forEach((item) => {
+                const line = document.createElement('div');
+                line.className = 'd-flex justify-content-between gap-3';
+                const description = document.createElement('span');
+                description.className = 'text-break';
+                description.textContent = item.description;
+                const amount = document.createElement('span');
+                amount.className = 'fw-semibold text-nowrap';
+                amount.textContent = new Intl.NumberFormat('vi-VN', {
+                    style: 'currency',
+                    currency: 'VND',
+                }).format(item.amount);
+                line.append(description, amount);
+                list.appendChild(line);
+            });
+            row.appendChild(list);
+        }
+
+        if (scanItem.status === 'error' || scanItem.status === 'partial') {
+            const error = document.createElement('div');
+            error.className = 'small text-danger mt-1';
+            error.textContent = scanItem.error;
+            row.appendChild(error);
+        } else if (scanItem.status === 'done' && scanItem.addedItems.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'small text-secondary mt-1';
+            empty.textContent = 'No readable expenses were found in this image.';
+            row.appendChild(empty);
+        }
+
+        return row;
+    }
+
+    function renderReceiptScanItems() {
         receiptScanResults.replaceChildren();
-        setReceiptStatus(`${file.name} selected.`);
-        setReceiptBusy(false);
-    }
-
-    function fillExpenseFromReceipt(item) {
-        dateInput.value = item.date || todayString;
-        amountInput.value = formatNumber(String(item.amount));
-        descriptionInput.value = item.description;
-
-        const categoryExists = Array.from(categoryInput.options)
-            .some(option => option.value === item.category);
-        if (!categoryExists && item.category) {
-            categoryInput.add(new Option(item.category, item.category));
-        }
-        categoryInput.value = item.category;
-
-        checkFormValidity();
-        descriptionInput.focus();
-        setReceiptStatus('Expense fields filled. Review them, then add the expense.', 'success');
-    }
-
-    function renderReceiptItems(receipt) {
-        receiptScanResults.replaceChildren();
-        if (!receipt.items?.length) {
-            setReceiptStatus('No readable expenses were found in this image.', 'warning');
-            return;
-        }
+        if (receiptScanItems.length === 0) return;
 
         const title = document.createElement('div');
         title.className = 'fw-semibold mb-2';
-        title.textContent = `${receipt.items.length} expense${receipt.items.length === 1 ? '' : 's'} found`;
-        receiptScanResults.appendChild(title);
+        title.textContent = `${receiptScanItems.length} receipt image${receiptScanItems.length === 1 ? '' : 's'}`;
 
         const list = document.createElement('div');
         list.className = 'list-group';
-        receipt.items.forEach((item) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-3 text-start';
-
-            const details = document.createElement('span');
-            const description = document.createElement('span');
-            description.className = 'd-block fw-semibold';
-            description.textContent = item.description;
-            const metadata = document.createElement('span');
-            metadata.className = 'd-block small text-secondary';
-            metadata.textContent = `${item.date} · ${item.category}`;
-            details.append(description, metadata);
-
-            const amount = document.createElement('span');
-            amount.className = 'fw-bold text-nowrap';
-            amount.textContent = new Intl.NumberFormat('vi-VN', {
-                style: 'currency',
-                currency: 'VND',
-            }).format(item.amount);
-
-            button.append(details, amount);
-            button.addEventListener('click', () => fillExpenseFromReceipt(item));
-            list.appendChild(button);
+        receiptScanItems.forEach((scanItem) => {
+            list.appendChild(createReceiptResultRow(scanItem));
         });
-        receiptScanResults.appendChild(list);
 
-        fillExpenseFromReceipt(receipt.items[0]);
-        if (receipt.items.length > 1) {
-            setReceiptStatus('First expense filled. Choose another result to fill it into the form.', 'success');
+        receiptScanResults.append(title, list);
+    }
+
+    function selectReceiptFiles(files, sourceInput) {
+        const incomingFiles = Array.from(files || []);
+        if (incomingFiles.length === 0) return;
+
+        const validFiles = [];
+        let invalidMessage = '';
+        for (const file of incomingFiles) {
+            if (!ALLOWED_RECEIPT_TYPES.has(file.type)) {
+                invalidMessage = `${file.name || 'One image'} is not a JPEG, PNG, or WebP image.`;
+                continue;
+            }
+            if (file.size > MAX_RECEIPT_IMAGE_BYTES) {
+                invalidMessage = `${file.name || 'One image'} is larger than 8 MB.`;
+                continue;
+            }
+            const activeCount = receiptScanItems.filter(item =>
+                ['queued', 'processing'].includes(item.status)
+            ).length;
+            if (activeCount + validFiles.length >= MAX_RECEIPT_IMAGES) {
+                invalidMessage = `You can scan up to ${MAX_RECEIPT_IMAGES} images at a time.`;
+                break;
+            }
+            const duplicate = receiptScanItems
+                .filter(item => ['queued', 'processing'].includes(item.status))
+                .concat(validFiles)
+                .some(item =>
+                    item.file.name === file.name
+                    && item.file.size === file.size
+                    && item.file.lastModified === file.lastModified
+                );
+            if (duplicate) continue;
+            validFiles.push({
+                id: nextReceiptScanItemId++,
+                file,
+                status: 'queued',
+                addedItems: [],
+                error: '',
+            });
+        }
+
+        receiptScanItems.push(...validFiles);
+        if (sourceInput) sourceInput.value = '';
+
+        renderReceiptScanItems();
+        syncReceiptButton();
+
+        if (validFiles.length > 0) {
+            const addedText = validFiles.length === 1
+                ? `${validFiles[0].file.name} ready to scan`
+                : `${validFiles.length} images ready to scan`;
+            if (receiptScanItems.some(item => item.status === 'processing')) {
+                refreshReceiptSummary();
+                if (invalidMessage) setReceiptStatus(invalidMessage, 'warning');
+            } else {
+                setReceiptStatus(
+                    invalidMessage ? `${addedText}. ${invalidMessage}` : `${addedText}.`,
+                    invalidMessage ? 'warning' : 'secondary',
+                );
+            }
+        } else if (invalidMessage) {
+            setReceiptStatus(invalidMessage, 'danger');
         }
     }
 
-    async function extractReceipt() {
-        const file = selectedReceiptFile;
-        if (!file) return;
-        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-            setReceiptStatus('Choose a JPEG, PNG, or WebP image.', 'danger');
-            return;
+    async function addExtractedReceiptItems(items, scanItem) {
+        for (const item of items) {
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(item),
+            });
+            if (!response.ok) {
+                const message = await response.text();
+                throw new Error(message || `Could not add an extracted expense (${response.status}).`);
+            }
+            scanItem.addedItems.push(item);
         }
-        if (file.size > 8 * 1024 * 1024) {
-            setReceiptStatus('Receipt image must be 8 MB or smaller.', 'danger');
-            return;
-        }
+    }
 
-        receiptScanResults.replaceChildren();
-        setReceiptBusy(true);
-        setReceiptStatus('Reading receipt...');
-
-        const formData = new FormData();
-        formData.append('image', file);
-        formData.append('categories', JSON.stringify(getCategories()));
-
+    async function processReceiptScanItem(scanItem) {
         try {
+            const formData = new FormData();
+            formData.append('image', scanItem.file);
+            formData.append('categories', JSON.stringify(getCategories()));
+
             const response = await fetch('/api/expenses/extract', {
                 method: 'POST',
                 body: formData,
@@ -229,13 +354,67 @@ export function createExpenseTrackerApp(domElements) {
                 throw new Error(responseText || `Receipt extraction failed (${response.status}).`);
             }
 
-            const receipt = JSON.parse(responseText);
-            renderReceiptItems(receipt);
+            let receipt;
+            try {
+                receipt = JSON.parse(responseText);
+            } catch {
+                throw new Error('The receipt service returned an invalid response.');
+            }
+            if (!Array.isArray(receipt.items)) {
+                throw new Error('The receipt service returned an invalid response.');
+            }
+
+            if (receipt.items.length > 0) {
+                try {
+                    await addExtractedReceiptItems(receipt.items, scanItem);
+                } catch (error) {
+                    scanItem.status = scanItem.addedItems.length > 0 ? 'partial' : 'error';
+                    scanItem.error = error.message || 'Could not add the extracted expenses.';
+                    return;
+                }
+            }
+
+            scanItem.status = 'done';
         } catch (error) {
-            console.error('Error extracting receipt:', error);
-            setReceiptStatus(error.message || 'Could not read this receipt. Try another image.', 'danger');
+            console.error(`Error extracting receipt ${scanItem.file.name}:`, error);
+            scanItem.status = 'error';
+            scanItem.error = error.message || 'Could not read this receipt.';
         } finally {
-            setReceiptBusy(false);
+            renderReceiptScanItems();
+            syncReceiptButton();
+            refreshReceiptSummary();
+            if (scanItem.addedItems.length > 0) {
+                await fetchExpensesForMonth();
+            }
+        }
+    }
+
+    async function extractReceipt() {
+        const queuedItems = receiptScanItems.filter(item => item.status === 'queued');
+        if (queuedItems.length === 0) return;
+
+        queuedItems.forEach((item) => {
+            item.status = 'processing';
+            item.error = '';
+            item.addedItems = [];
+        });
+        renderReceiptScanItems();
+        syncReceiptButton();
+        refreshReceiptSummary();
+
+        let nextIndex = 0;
+        const worker = async () => {
+            while (nextIndex < queuedItems.length) {
+                const scanItem = queuedItems[nextIndex++];
+                await processReceiptScanItem(scanItem);
+            }
+        };
+
+        const workerCount = Math.min(RECEIPT_SCAN_CONCURRENCY, queuedItems.length);
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+        refreshReceiptSummary();
+        if (receiptScanItems.some(item => item.addedItems.length > 0)) {
+            await fetchExpensesForMonth();
         }
     }
 
@@ -801,10 +980,10 @@ export function createExpenseTrackerApp(domElements) {
     chooseReceiptBtn.addEventListener('click', () => receiptFileInput.click());
     captureReceiptBtn.addEventListener('click', () => receiptCameraInput.click());
     receiptFileInput.addEventListener('change', () => {
-        selectReceiptFile(receiptFileInput.files?.[0], receiptFileInput);
+        selectReceiptFiles(receiptFileInput.files, receiptFileInput);
     });
     receiptCameraInput.addEventListener('change', () => {
-        selectReceiptFile(receiptCameraInput.files?.[0], receiptCameraInput);
+        selectReceiptFiles(receiptCameraInput.files, receiptCameraInput);
     });
     receiptScanBtn.addEventListener('click', extractReceipt);
     expenseForm.addEventListener('submit', addExpense);
@@ -859,8 +1038,7 @@ export function createExpenseTrackerApp(domElements) {
         formatNumber,
         getProgressBarColor,
         extractReceipt,
-        fillExpenseFromReceipt,
-        selectReceiptFile,
+        selectReceiptFiles,
         validateDeleteConfirmation
     };
 }

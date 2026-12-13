@@ -82,6 +82,7 @@ describe('index.html structure', () => {
     const scanButton = document.getElementById('scan-receipt-btn');
     expect(fileInput).toBeTruthy();
     expect(fileInput.getAttribute('type')).toBe('file');
+    expect(fileInput.hasAttribute('multiple')).toBe(true);
     expect(fileInput.hasAttribute('capture')).toBe(false);
     expect(cameraInput).toBeTruthy();
     expect(cameraInput.getAttribute('capture')).toBe('environment');

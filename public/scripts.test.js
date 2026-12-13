@@ -516,25 +516,6 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
     cleanup();
   });
 
-  it('fills the expense form from an extracted receipt item', async () => {
-    const { document, app, cleanup } = await bootApp();
-
-    app.fillExpenseFromReceipt({
-      date: '2025-08-08',
-      amount: 125000,
-      description: 'Corner Market',
-      category: 'Food',
-    });
-
-    expect(document.getElementById('date').value).toBe('2025-08-08');
-    expect(document.getElementById('amount').value).toBe('125.000');
-    expect(document.getElementById('description').value).toBe('Corner Market');
-    expect(document.getElementById('category').value).toBe('Food');
-    expect(document.getElementById('add-expense-btn').disabled).toBe(false);
-
-    cleanup();
-  });
-
   it('opens the file or camera picker and enables extraction after selection', async () => {
     const { document, app, cleanup } = await bootApp();
     const fileInput = document.getElementById('receipt-file-input');
@@ -548,12 +529,77 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
     expect(fileClick).toHaveBeenCalledOnce();
     expect(cameraClick).toHaveBeenCalledOnce();
 
-    app.selectReceiptFile(
-      { name: 'receipt.jpg', type: 'image/jpeg', size: 1024 },
+    app.selectReceiptFiles(
+      [{ name: 'receipt.jpg', type: 'image/jpeg', size: 1024 }],
       fileInput,
     );
     expect(document.getElementById('scan-receipt-btn').disabled).toBe(false);
     expect(document.getElementById('receipt-scan-status').textContent).toContain('receipt.jpg');
+
+    cleanup();
+  });
+
+  it('processes multiple receipt images in the background and adds extracted expenses automatically', async () => {
+    const { window, document, fetchMock, app, cleanup } = await bootApp({
+      initialGet: { ok: true, json: async () => [] },
+    });
+
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (url === '/api/expenses/extract') {
+        const image = options.body.get('image');
+        return {
+          ok: true,
+          text: async () => JSON.stringify({
+            merchant: image.name,
+            items: [{
+              date: '2025-08-09',
+              amount: 125000,
+              description: image.name,
+              category: 'Food',
+            }],
+          }),
+        };
+      }
+      if (url === '/api/expense' && options.method === 'POST') {
+        return { ok: true, status: 201, text: async () => 'Expense added successfully' };
+      }
+      if (typeof url === 'string' && url.startsWith('/api/expense?')) {
+        return { ok: true, json: async () => [] };
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const firstFile = new window.File([new Uint8Array([1])], 'breakfast.jpg', {
+      type: 'image/jpeg',
+      lastModified: 1,
+    });
+    const secondFile = new window.File([new Uint8Array([2])], 'lunch.png', {
+      type: 'image/png',
+      lastModified: 2,
+    });
+    const fileInput = document.getElementById('receipt-file-input');
+
+    app.selectReceiptFiles([firstFile, secondFile], fileInput);
+    expect(document.getElementById('scan-receipt-btn').disabled).toBe(false);
+    expect(document.getElementById('receipt-scan-results').textContent).toContain('breakfast.jpg');
+    expect(document.getElementById('receipt-scan-results').textContent).toContain('lunch.png');
+
+    await app.extractReceipt();
+
+    const extractionCalls = fetchMock.mock.calls.filter(([url]) => url === '/api/expenses/extract');
+    const expensePosts = fetchMock.mock.calls.filter(([url, options]) =>
+      url === '/api/expense' && options?.method === 'POST'
+    );
+    expect(extractionCalls).toHaveLength(2);
+    expect(expensePosts).toHaveLength(2);
+    expect(expensePosts.map(([, options]) => JSON.parse(options.body).description).sort()).toEqual([
+      'breakfast.jpg',
+      'lunch.png',
+    ]);
+    expect(document.getElementById('description').value).toBe('');
+    expect(document.getElementById('receipt-scan-status').textContent).toContain('2 expenses added automatically');
+    expect(document.getElementById('receipt-scan-status').textContent).toContain('Edit any result');
+    expect(document.getElementById('receipt-scan-results').textContent).toContain('Added');
 
     cleanup();
   });

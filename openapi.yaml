@@ -107,7 +107,7 @@ paths:
   /api/expenses/extract:
     post:
       summary: Extract expenses from a receipt image
-      description: Sends a receipt image to the configured vision model and returns normalized expense rows for review.
+      description: Sends a receipt image to the configured vision model and returns normalized expense rows for the client to save automatically.
       requestBody:
         required: true
         content:

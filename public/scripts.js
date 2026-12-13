@@ -1,3 +1,4 @@
+import { keepFailedReceipt } from './failed-receipts.js';
 import {
   getCategories, getCategoryOrder, getCategoryColors,
   getBudgets, getTotalBudget, getStartOfMonthCategories,
@@ -399,6 +400,7 @@ export function createExpenseTrackerApp(domElements) {
     async function processReceiptScanItem(scanItem) {
         try {
             const preparedFile = await prepareReceiptFile(scanItem.file);
+            scanItem.archiveFile = preparedFile;
             const formData = new FormData();
             formData.append('image', preparedFile);
             formData.append('categories', JSON.stringify(getCategories()));
@@ -422,12 +424,19 @@ export function createExpenseTrackerApp(domElements) {
                 throw new Error('The receipt service returned an invalid response.');
             }
 
+            if (receipt.items.length === 0) throw new Error('No expenses could be read. View the saved image and enter them manually.');
             scanItem.addedItems = receipt.items;
             scanItem.status = 'done';
         } catch (error) {
             console.error(`Error extracting receipt ${scanItem.file.name}:`, error);
             scanItem.status = 'error';
             scanItem.error = error.message || 'Could not read this receipt.';
+            try {
+                await keepFailedReceipt(scanItem);
+            } catch (storageError) {
+                scanItem.error += ' Could not save this image on the device. Keep the original photo.';
+                console.error(storageError);
+            }
         } finally {
             renderReceiptScanItems();
             syncReceiptButton();

@@ -398,6 +398,11 @@ export function createExpenseTrackerApp(domElements) {
     }
 
     async function processReceiptScanItem(scanItem) {
+        const startedAt = Date.now();
+        const requestId = crypto.randomUUID();
+        let stage = 'preparation';
+        let serverRejected = false;
+        let serverResultValid = false;
         try {
             const preparedFile = await prepareReceiptFile(scanItem.file);
             scanItem.archiveFile = preparedFile;
@@ -405,10 +410,14 @@ export function createExpenseTrackerApp(domElements) {
             formData.append('image', preparedFile);
             formData.append('categories', JSON.stringify(getCategories()));
 
+            stage = 'upload';
             const response = await fetch('/api/expenses/extract?save=true', {
                 method: 'POST',
+                headers: { 'X-Receipt-Request-Id': requestId },
                 body: formData,
             });
+            stage = 'response';
+            serverRejected = !response.ok;
             const responseText = await response.text();
             if (!response.ok) {
                 throw new Error(responseText || `Receipt extraction failed (${response.status}).`);
@@ -424,11 +433,29 @@ export function createExpenseTrackerApp(domElements) {
                 throw new Error('The receipt service returned an invalid response.');
             }
 
+            serverResultValid = true;
             if (receipt.items.length === 0) throw new Error('No expenses could be read. View the saved image and enter them manually.');
             scanItem.addedItems = receipt.items;
             scanItem.status = 'done';
         } catch (error) {
-            console.error(`Error extracting receipt ${scanItem.file.name}:`, error);
+            // Server failures already have a terminal event. Browser failures are a
+            // separate source and must never be added to the server failure rate.
+            if (!serverRejected && !serverResultValid) {
+                try {
+                    void fetch('/api/expenses/scan-events', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        keepalive: true,
+                        body: JSON.stringify({
+                            requestId, stage,
+                            durationMs: Math.min(86_400_000, Math.max(0, Date.now() - startedAt)),
+                            imageBytes: scanItem.file.size,
+                            imageType: scanItem.file.type,
+                        }),
+                    }).catch(() => {});
+                } catch { /* Telemetry must not interrupt the scan queue. */ }
+            }
+            console.error('Error extracting receipt:', error);
             scanItem.status = 'error';
             scanItem.error = error.message || 'Could not read this receipt.';
             try {

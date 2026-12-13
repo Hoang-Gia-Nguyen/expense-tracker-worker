@@ -10,7 +10,8 @@ export function getCorsHeaders(request) {
         return {
             'Access-Control-Allow-Origin': origin,
             'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type',
+            'Access-Control-Allow-Headers': 'Content-Type, X-Receipt-Request-Id',
+            'Access-Control-Expose-Headers': 'X-Receipt-Request-Id',
             'Vary': 'Origin',
         };
     }
@@ -27,7 +28,7 @@ export function corsMiddleware(request) {
     if (CORS_ALLOWED_ORIGINS.includes(origin)) {
         headers['Access-Control-Allow-Origin'] = origin;
         headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
-        headers['Access-Control-Allow-Headers'] = 'Content-Type';
+        headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Receipt-Request-Id';
         headers['Vary'] = 'Origin';
     } else {
         headers['Access-Control-Allow-Origin'] = 'null';

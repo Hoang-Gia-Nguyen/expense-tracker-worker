@@ -31,10 +31,25 @@
         {
           "binding": "ANALYTICS_TEST",
           "dataset": "ANALYTICS_TEST"
+        },
+        {
+          "binding": "RECEIPT_ANALYTICS",
+          "dataset": "receipt_scans"
         }
       ],
       "ai": {
         "binding": "AI"
+      },
+      "observability": {
+        "enabled": true,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1
+        },
+        "traces": {
+          "enabled": true,
+          "head_sampling_rate": 0.1
+        }
       }
     },
     "development": {
@@ -78,10 +93,25 @@
         {
           "binding": "ANALYTICS_TEST",
           "dataset": "ANALYTICS_TEST"
+        },
+        {
+          "binding": "RECEIPT_ANALYTICS",
+          "dataset": "receipt_scans"
         }
       ],
       "ai": {
         "binding": "AI"
+      },
+      "observability": {
+        "enabled": true,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1
+        },
+        "traces": {
+          "enabled": true,
+          "head_sampling_rate": 0.1
+        }
       }
     }
   }

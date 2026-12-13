@@ -32,6 +32,7 @@ router.all('/api/investments*', investmentsRouter.fetch);
 router.all('/api/gold-price', goldPriceRouter.fetch);
 router.all('/api/config', configRouter.fetch); // Mount config router
 router.all('/api/expenses/extract', invoiceExtractionRouter.fetch);
+router.all('/api/expenses/scan-events', invoiceExtractionRouter.fetch);
 router.all('/api/expenses/receipt-image', invoiceExtractionRouter.fetch);
 router.all('/api/expenses/category', expensesRouter.fetch);
 router.all('/api/big-expenses*', bigExpensesRouter.fetch); // Mount big expenses router

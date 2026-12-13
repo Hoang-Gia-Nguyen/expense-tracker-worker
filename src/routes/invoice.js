@@ -4,6 +4,7 @@ import { getCorsHeaders } from '../middleware/cors';
 import { errorHandlerMiddleware } from '../middleware/errorHandler';
 import { AppError } from '../utils/AppError';
 import { isValidCalendarDate } from '../utils/dateValidation';
+import { recordReceiptScan } from '../utils/receiptTelemetry';
 
 const invoiceExtractionRouter = Router();
 
@@ -199,10 +200,18 @@ async function saveExtractedReceipt(env, receipt, imageType, imageName, imageByt
 }
 
 invoiceExtractionRouter.post('/api/expenses/extract', async (request, env, context) => {
+  const startedAt = Date.now();
+  const suppliedId = request.headers.get('X-Receipt-Request-Id');
+  const event = {
+    requestId: z.uuid().safeParse(suppliedId).success ? suppliedId : crypto.randomUUID(),
+    stage: 'configuration',
+    saveRequested: new URL(request.url).searchParams.get('save') === 'true',
+  };
   const headers = {
     ...getCorsHeaders(request),
     'Content-Type': 'application/json',
     'Cache-Control': 'no-store',
+    'X-Receipt-Request-Id': event.requestId,
   };
 
   try {
@@ -210,7 +219,10 @@ invoiceExtractionRouter.post('/api/expenses/extract', async (request, env, conte
       throw new AppError('Receipt extraction is not configured', 503);
     }
 
+    event.stage = 'validation';
     const { imageType, imageBytes, imageName, categories } = await parseReceiptForm(request);
+    event.imageType = imageType;
+    event.imageBytes = imageBytes.byteLength;
     const shouldSave = new URL(request.url).searchParams.get('save') === 'true';
     if (shouldSave && imageBytes.byteLength > MAX_STORED_RECEIPT_BYTES) {
       throw new AppError('Receipt image is too large to store', 413);
@@ -236,7 +248,10 @@ invoiceExtractionRouter.post('/api/expenses/extract', async (request, env, conte
       'If no expense is readable, return {"merchant":null,"items":[]}.',
     ].join('\n');
 
+    event.stage = 'provider_request';
+    const providerStartedAt = Date.now();
     let providerResponse;
+    let providerPayload;
     try {
       providerResponse = await fetch(`${apiBase}/chat/completions`, {
         method: 'POST',
@@ -261,43 +276,123 @@ invoiceExtractionRouter.post('/api/expenses/extract', async (request, env, conte
         }),
         signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
       });
+      event.providerStatus = providerResponse.status;
+      if (!providerResponse.ok) {
+        event.errorCode = 'provider_http_error';
+        throw new AppError('Receipt AI provider rejected the request', 502);
+      }
+      event.stage = 'provider_json';
+      try {
+        providerPayload = await providerResponse.json();
+      } catch (error) {
+        event.errorCode = error.name === 'TimeoutError' || error.name === 'AbortError'
+          ? 'provider_timeout' : 'provider_invalid_json';
+        throw new AppError('Receipt AI provider returned invalid JSON', 502);
+      }
     } catch (error) {
-      console.error('Receipt AI request failed:', error);
+      if (error instanceof AppError) throw error;
+      event.errorCode = error.name === 'TimeoutError' || error.name === 'AbortError'
+        ? 'provider_timeout' : 'provider_network_error';
       throw new AppError('Receipt AI provider is unavailable', 502);
+    } finally {
+      event.providerMs = Date.now() - providerStartedAt;
     }
 
-    if (!providerResponse.ok) {
-      console.error(`Receipt AI provider returned ${providerResponse.status}`);
-      throw new AppError('Receipt AI provider rejected the request', 502);
-    }
-
-    let providerPayload;
-    try {
-      providerPayload = await providerResponse.json();
-    } catch {
-      throw new AppError('Receipt AI provider returned invalid JSON', 502);
-    }
-
+    event.stage = 'provider_content';
     const content = providerPayload?.choices?.[0]?.message?.content;
+    const parsedReceipt = parseProviderJson(content);
+    event.stage = 'provider_schema';
     let receipt = normalizeReceipt(
-      parseProviderJson(content),
+      parsedReceipt,
       categories,
       fallbackDate,
     );
 
+    event.itemCount = receipt.items.length;
     if (shouldSave && receipt.items.length > 0) {
-      receipt = await saveExtractedReceipt(
-        env,
-        receipt,
-        imageType,
-        imageName,
-        imageBytes,
-      );
+      event.stage = 'storage';
+      const storageStartedAt = Date.now();
+      try {
+        receipt = await saveExtractedReceipt(
+          env,
+          receipt,
+          imageType,
+          imageName,
+          imageBytes,
+        );
+        event.saved = true;
+      } finally {
+        event.storageMs = Date.now() - storageStartedAt;
+      }
     }
 
+    event.stage = 'completed';
+    event.outcome = receipt.items.length ? 'success' : 'empty';
+    event.status = 200;
     return new Response(JSON.stringify(receipt), { status: 200, headers });
   } catch (error) {
-    return errorHandlerMiddleware(error, request, env, context);
+    const codes = {
+      configuration: 'configuration_missing', validation: 'validation_error',
+      provider_content: 'provider_invalid_content', provider_schema: 'provider_invalid_schema',
+      storage: 'storage_error',
+    };
+    event.errorCode ||= codes[event.stage] || 'internal_error';
+    event.outcome = 'failed';
+    const response = await errorHandlerMiddleware(error, request, env, context);
+    event.status = response.status;
+    response.headers.set('X-Receipt-Request-Id', event.requestId);
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  } finally {
+    event.durationMs = Date.now() - startedAt;
+    recordReceiptScan(env, event);
+  }
+});
+
+const BrowserScanEventSchema = z.object({
+  requestId: z.uuid(),
+  stage: z.enum(['preparation', 'upload', 'response']),
+  durationMs: z.number().finite().min(0).max(86_400_000),
+  imageBytes: z.number().int().min(0).max(MAX_RECEIPT_BYTES),
+  imageType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+}).strict();
+
+// Access authentication is enforced by the parent router, as for extraction.
+invoiceExtractionRouter.post('/api/expenses/scan-events', async (request, env) => {
+  const headers = { ...getCorsHeaders(request), 'Cache-Control': 'no-store' };
+  if (Number(request.headers.get('Content-Length')) > 2048) {
+    return new Response('Telemetry payload is too large', { status: 413, headers });
+  }
+  // Bound the body even for requests without Content-Length.
+  const reader = request.body?.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    if (!reader) throw new Error('Empty body');
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 2048) {
+        await reader.cancel();
+        return new Response('Telemetry payload is too large', { status: 413, headers });
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const result = BrowserScanEventSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
+    if (!result.success) throw new Error('Invalid event');
+    recordReceiptScan(env, {
+      ...result.data, source: 'browser', outcome: 'failed',
+      errorCode: `browser_${result.data.stage}_error`,
+    });
+    return new Response(null, { status: 204, headers });
+  } catch {
+    return new Response('Invalid scan event', { status: 400, headers });
+  } finally {
+    reader?.releaseLock();
   }
 });
 

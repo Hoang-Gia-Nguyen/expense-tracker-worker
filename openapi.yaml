@@ -109,6 +109,13 @@ paths:
       summary: Extract expenses from a receipt image
       description: Sends a receipt image to the configured vision model. With save=true, also stores the image in D1 and creates the extracted expenses automatically.
       parameters:
+        - name: X-Receipt-Request-Id
+          in: header
+          required: false
+          description: UUID for correlating browser and server telemetry; returned in the response header, including errors.
+          schema:
+            type: string
+            format: uuid
         - name: save
           in: query
           required: false
@@ -150,6 +157,46 @@ paths:
           description: The AI provider could not complete the extraction.
         '503':
           description: AI_API_KEY is not configured.
+
+  /api/expenses/scan-events:
+    post:
+      summary: Report a browser receipt scan failure
+      description: Requires the same Access authentication as extraction. Accepts only bounded metadata, never receipt contents. Browser events are separate from server failure-rate metrics.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, stage, durationMs, imageBytes, imageType]
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+                stage:
+                  type: string
+                  enum: [preparation, upload, response]
+                durationMs:
+                  type: number
+                  minimum: 0
+                  maximum: 86400000
+                imageBytes:
+                  type: integer
+                  minimum: 0
+                  maximum: 8388608
+                imageType:
+                  type: string
+                  enum: [image/jpeg, image/png, image/webp]
+      responses:
+        '204':
+          description: Event accepted; telemetry delivery is best effort.
+        '400':
+          description: Invalid metadata or unexpected fields.
+        '401':
+          description: Access authentication required.
+        '413':
+          description: Event body exceeds 2048 bytes.
 
   /api/expenses/receipt-image:
     get:

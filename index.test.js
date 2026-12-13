@@ -131,7 +131,7 @@ describe('GET /api/expense', () => {
             expect(response.status).toBe(204);
             expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://expensetracker.hgnlab.org');
             expect(response.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, PUT, PATCH, DELETE, OPTIONS');
-            expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type');
+            expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type, X-Receipt-Request-Id');
         });
 
         it('should return 204 with Access-Control-Allow-Origin: null for disallowed origin', async () => {

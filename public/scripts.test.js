@@ -607,6 +607,44 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
     cleanup();
   });
 
+  it.each(['preparation', 'upload', 'response'])('reports browser %s failures without receipt contents', async (stage) => {
+    const { window, document, app, fetchMock, cleanup } = await bootApp({ initialGet: { ok: true, json: async () => [] } });
+    const file = new window.File([new Uint8Array(stage === 'preparation' ? 2_000_000 : 1)], 'private-name.jpg', { type: 'image/jpeg' });
+    if (stage === 'preparation') window.createImageBitmap = vi.fn().mockRejectedValue(new Error('decode failed'));
+    fetchMock.mockImplementation(async (url) => {
+      if (url === '/api/expenses/scan-events') throw new Error('telemetry unavailable');
+      if (url === '/api/expenses/extract?save=true') {
+        if (stage === 'upload') throw new TypeError('network unavailable');
+        return { ok: true, text: async () => 'invalid JSON' };
+      }
+      return { ok: true, json: async () => [] };
+    });
+    try {
+      app.selectReceiptFiles([file], document.getElementById('receipt-file-input'));
+      await app.extractReceipt();
+      const calls = fetchMock.mock.calls.filter(([url]) => url === '/api/expenses/scan-events');
+      expect(calls).toHaveLength(1);
+      const payload = JSON.parse(calls[0][1].body);
+      expect(payload.stage).toBe(stage);
+      expect(payload.requestId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(calls[0][1].body).not.toContain('private-name');
+    } finally { cleanup(); }
+  });
+
+  it.each([false, true])('does not report server failures or empty results again from the browser (empty=%s)', async (empty) => {
+    const { window, document, app, fetchMock, cleanup } = await bootApp({ initialGet: { ok: true, json: async () => [] } });
+    fetchMock.mockImplementation(async (url) => {
+      if (url === '/api/expenses/extract?save=true') return { ok: empty, text: async () => empty ? '{"items":[]}' : 'Receipt AI provider is unavailable' };
+      throw new Error('telemetry unavailable');
+    });
+    try {
+      app.selectReceiptFiles([new window.File(['x'], 'receipt.jpg', { type: 'image/jpeg' })], document.getElementById('receipt-file-input'));
+      await app.extractReceipt();
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/expenses/scan-events')).toHaveLength(0);
+      expect(document.getElementById('receipt-scan-results').textContent).toContain(empty ? 'No expenses could be read' : 'Receipt AI provider is unavailable');
+    } finally { cleanup(); }
+  });
+
   it('compresses a large receipt before uploading and releases the decoded image', async () => {
     const { window, fetchMock, app, cleanup } = await bootApp({
       initialGet: { ok: true, json: async () => [] },

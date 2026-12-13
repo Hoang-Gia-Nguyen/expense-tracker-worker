@@ -39,6 +39,7 @@ export type DeleteExpenseInput = z.infer<typeof DeleteExpenseInputSchema>;
 // Schema for a single expense record returned by the API
 export const ApiExpenseSchema = ExpenseSchema.extend({
     rowid: z.number().int(), // rowid is returned by D1
+    receiptImageId: z.string().nullable().optional(),
 });
 
 // Type for a single expense record in API response

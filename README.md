@@ -4,6 +4,8 @@ Expense Tracker Worker is a serverless application that records personal spendin
 
 The expense page can send one or more receipt photos to a vision model in the background. Each image is extracted independently, and the resulting expenses are added automatically so they can be edited afterwards.
 
+Receipt images are compressed to fit within D1's 2 MB row limit and stored with the extracted expenses. The expense list includes an image button beside Edit. It opens the stored receipt and stays disabled for entries without an image. Deploy workflow runs apply the required D1 migration before releasing the Worker.
+
 ## Project structure
 ```
 /
@@ -15,6 +17,7 @@ The expense page can send one or more receipt photos to a vision model in the ba
 │   ├── insights.js # Insights page logic
 │   └── styles.css  # Global styles
 ├── schema.sql      # D1 database schema
+├── migrations/     # Idempotent D1 schema updates used by deploy workflows
 ├── seed.sql        # Seed data for local development
 ├── wrangler.jsonc  # Wrangler configuration
 ├── AGENTS.md       # Repository guidelines

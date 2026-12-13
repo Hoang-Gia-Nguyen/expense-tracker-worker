@@ -17,13 +17,13 @@ function createEnv(overrides = {}) {
   };
 }
 
-function createReceiptRequest(categories = ['Food', 'Other']) {
+function createReceiptRequest(categories = ['Food', 'Other'], save = false) {
   const form = new FormData();
   form.append('image', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'receipt.jpg', {
     type: 'image/jpeg',
   }));
   form.append('categories', JSON.stringify(categories));
-  return new Request('http://localhost/api/expenses/extract', {
+  return new Request(`http://localhost/api/expenses/extract${save ? '?save=true' : ''}`, {
     method: 'POST',
     body: form,
   });
@@ -97,5 +97,67 @@ describe('POST /api/expenses/extract', () => {
 
     expect(response.status).toBe(502);
     await expect(response.text()).resolves.toBe('Receipt AI provider rejected the request');
+  });
+
+  it('stores the receipt image and creates expenses when save is requested', async () => {
+    const providerFetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            merchant: 'Corner Market',
+            items: [{
+              date: '2026-12-10',
+              amount: 125000,
+              description: 'Corner Market',
+              category: 'Food',
+            }],
+          }),
+        },
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', providerFetch);
+
+    const preparedStatements = [];
+    const db = {
+      prepare: vi.fn((sql) => ({
+        bind: vi.fn((...args) => {
+          const statement = {
+            sql,
+            args,
+            run: vi.fn().mockResolvedValue({ success: true, meta: { changes: 1 } }),
+            first: vi.fn().mockResolvedValue(null),
+          };
+          preparedStatements.push(statement);
+          return statement;
+        }),
+      })),
+      batch: vi.fn()
+        .mockResolvedValueOnce([
+          { success: true, meta: { changes: 1 } },
+          { success: true, meta: { last_row_id: 41 } },
+          { success: true, meta: { changes: 1 } },
+        ]),
+    };
+
+    const response = await worker.fetch(
+      createReceiptRequest(['Food', 'Other'], true),
+      createEnv({ D1_DATABASE: db }),
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.saved).toBe(true);
+    expect(body.items[0]).toMatchObject({
+      rowid: 41,
+      description: 'Corner Market',
+    });
+    expect(body.items[0].receiptImageId).toMatch(/^[0-9a-f-]{36}$/);
+
+    const imageInsert = preparedStatements.find(statement =>
+      statement.sql.startsWith('INSERT INTO receipt_image')
+    );
+    expect(imageInsert.args[1]).toBe('image/jpeg');
+    expect(imageInsert.args[3]).toBeInstanceOf(ArrayBuffer);
+    expect(db.batch).toHaveBeenCalledOnce();
   });
 });

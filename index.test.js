@@ -69,7 +69,7 @@ describe('GET /api/expense', () => {
         expect(response.headers.get('Content-Type')).toBe('application/json');
         expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://expensetracker.hgnlab.org');
         await expect(response.json()).resolves.toEqual(mockExpenses);
-        expect(mockPrepare).toHaveBeenCalledWith("SELECT rowid, Date AS date, Amount AS amount, Description AS description, Category AS category FROM expense WHERE strftime('%Y', Date) = ? AND strftime('%m', Date) = ?");
+        expect(mockPrepare).toHaveBeenCalledWith("SELECT e.rowid, e.Date AS date, e.Amount AS amount, e.Description AS description, e.Category AS category, er.ReceiptImageId AS receiptImageId FROM expense e LEFT JOIN expense_receipt er ON er.ExpenseId = e.rowid WHERE strftime('%Y', e.Date) = ? AND strftime('%m', e.Date) = ?");
         expect(mockBind).toHaveBeenCalledWith('2023', '01');
     });
 

@@ -9,6 +9,7 @@ import { escapeHtml, safeColor } from './escapeHtml.js';
 const apiUrl = '/api/expense';
 const ALLOWED_RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_RECEIPT_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_STORED_RECEIPT_BYTES = 1_850_000;
 const MAX_RECEIPT_IMAGES = 12;
 const RECEIPT_SCAN_CONCURRENCY = 2;
 let monthlyBudgetFn = () => getBudgets();
@@ -51,7 +52,8 @@ export function createExpenseTrackerApp(domElements) {
         modifyExpenseModal, modifyExpenseForm, modifyExpenseIdInput, modifyDateInput,
         modifyAmountInput, modifyDescriptionInput, modifyCategoryInput, confirmModifyBtn,
         receiptFileInput, receiptCameraInput, chooseReceiptBtn, captureReceiptBtn,
-        receiptScanBtn, receiptScanStatus, receiptScanResults
+        receiptScanBtn, receiptScanStatus, receiptScanResults,
+        receiptImageModal, receiptImagePreview
     } = domElements;
 
     let expenseChart = null;
@@ -324,28 +326,84 @@ export function createExpenseTrackerApp(domElements) {
         }
     }
 
-    async function addExtractedReceiptItems(items, scanItem) {
-        for (const item of items) {
-            const response = await fetch(apiUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(item),
-            });
-            if (!response.ok) {
-                const message = await response.text();
-                throw new Error(message || `Could not add an extracted expense (${response.status}).`);
-            }
-            scanItem.addedItems.push(item);
+    function canvasToBlob(canvas, type, quality) {
+        return new Promise((resolve) => {
+            canvas.toBlob(resolve, type, quality);
+        });
+    }
+
+    async function loadReceiptImage(file) {
+        if (typeof window.createImageBitmap === 'function') {
+            return { image: await window.createImageBitmap(file), release: () => {} };
         }
+
+        const objectUrl = URL.createObjectURL(file);
+        return new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve({
+                image,
+                release: () => URL.revokeObjectURL(objectUrl),
+            });
+            image.onerror = () => {
+                URL.revokeObjectURL(objectUrl);
+                reject(new Error('Could not read the receipt image.'));
+            };
+            image.src = objectUrl;
+        });
+    }
+
+    async function prepareReceiptFile(file) {
+        if (file.size <= MAX_STORED_RECEIPT_BYTES) return file;
+
+        let loadedImage;
+        try {
+            loadedImage = await loadReceiptImage(file);
+            const { image } = loadedImage;
+            const maxDimension = Math.max(image.width, image.height);
+            let scale = Math.min(1, 2200 / maxDimension);
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            if (!context || typeof canvas.toBlob !== 'function') {
+                throw new Error('This browser cannot compress receipt images.');
+            }
+
+            for (let attempt = 0; attempt < 5; attempt++) {
+                canvas.width = Math.max(1, Math.round(image.width * scale));
+                canvas.height = Math.max(1, Math.round(image.height * scale));
+                context.fillStyle = '#ffffff';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+                for (const quality of [0.86, 0.72, 0.58]) {
+                    const blob = await canvasToBlob(canvas, 'image/jpeg', quality);
+                    if (blob && blob.size <= MAX_STORED_RECEIPT_BYTES) {
+                        const baseName = file.name.replace(/\.[^.]+$/, '') || 'receipt';
+                        return new File([blob], `${baseName}.jpg`, {
+                            type: 'image/jpeg',
+                            lastModified: file.lastModified,
+                        });
+                    }
+                }
+                scale *= 0.78;
+            }
+        } finally {
+            if (loadedImage) {
+                if (typeof loadedImage.image.close === 'function') loadedImage.image.close();
+                loadedImage.release();
+            }
+        }
+
+        throw new Error('The receipt image is too large to store. Try a smaller image.');
     }
 
     async function processReceiptScanItem(scanItem) {
         try {
+            const preparedFile = await prepareReceiptFile(scanItem.file);
             const formData = new FormData();
-            formData.append('image', scanItem.file);
+            formData.append('image', preparedFile);
             formData.append('categories', JSON.stringify(getCategories()));
 
-            const response = await fetch('/api/expenses/extract', {
+            const response = await fetch('/api/expenses/extract?save=true', {
                 method: 'POST',
                 body: formData,
             });
@@ -364,16 +422,7 @@ export function createExpenseTrackerApp(domElements) {
                 throw new Error('The receipt service returned an invalid response.');
             }
 
-            if (receipt.items.length > 0) {
-                try {
-                    await addExtractedReceiptItems(receipt.items, scanItem);
-                } catch (error) {
-                    scanItem.status = scanItem.addedItems.length > 0 ? 'partial' : 'error';
-                    scanItem.error = error.message || 'Could not add the extracted expenses.';
-                    return;
-                }
-            }
-
+            scanItem.addedItems = receipt.items;
             scanItem.status = 'done';
         } catch (error) {
             console.error(`Error extracting receipt ${scanItem.file.name}:`, error);
@@ -708,6 +757,10 @@ export function createExpenseTrackerApp(domElements) {
 
             groupedExpenses[date].forEach((expense) => {
                 const color = safeColor(categoryColors[expense.category] || "#808080");
+                const hasReceiptImage = Boolean(expense.receiptImageId);
+                const receiptImageTitle = hasReceiptImage
+                    ? 'View receipt image'
+                    : 'No receipt image for this manually entered expense';
                 const row = document.createElement("tr");
                 row.className = "expense-row";
                 row.innerHTML = `
@@ -715,6 +768,7 @@ export function createExpenseTrackerApp(domElements) {
                     <td>${escapeHtml(expense.description)}</td>
                     <td><span class="category-dot" style="background-color:${color}"></span>${escapeHtml(expense.category)}</td>
                     <td class="actions-cell">
+                        <button class="btn btn-outline-info btn-sm me-1 receipt-image-btn" data-id="${expense.rowid}" title="${receiptImageTitle}" aria-label="${receiptImageTitle}" ${hasReceiptImage ? '' : 'disabled'}><i class="bi bi-image"></i></button>
                         <button class="btn btn-outline-secondary btn-sm me-1" data-id="${expense.rowid}" title="Edit expense" aria-label="Edit expense"><i class="bi bi-pencil"></i></button>
                         <button class="btn btn-outline-danger btn-sm" data-id="${expense.rowid}" title="Delete expense" aria-label="Delete expense"><i class="bi bi-trash3"></i></button>
                     </td>
@@ -738,6 +792,7 @@ export function createExpenseTrackerApp(domElements) {
                             <div class="card-date small">${escapeHtml(expense.date)}</div>
                         </div>
                         <div class="card-row-3 text-end">
+                            <button class="btn btn-outline-info btn-sm me-1 receipt-image-btn" data-id="${expense.rowid}" title="${receiptImageTitle}" aria-label="${receiptImageTitle}" ${hasReceiptImage ? '' : 'disabled'}><i class="bi bi-image"></i></button>
                             <button class="btn btn-outline-secondary btn-sm me-1" data-id="${expense.rowid}" title="Edit expense" aria-label="Edit expense"><i class="bi bi-pencil"></i></button>
                             <button class="btn btn-outline-danger btn-sm" data-id="${expense.rowid}" title="Delete expense" aria-label="Delete expense"><i class="bi bi-trash3"></i></button>
                         </div>
@@ -746,6 +801,15 @@ export function createExpenseTrackerApp(domElements) {
                 }
             });
         }
+    }
+
+    function showReceiptImage(expenseId) {
+        const expense = allExpensesForMonth.find(item => String(item.rowid) === String(expenseId));
+        if (!expense?.receiptImageId) return;
+
+        receiptImagePreview.src = `/api/expenses/receipt-image?expenseId=${encodeURIComponent(expense.rowid)}`;
+        receiptImagePreview.alt = `Receipt image for ${expense.description}`;
+        receiptImageModal.show();
     }
 
     // --- Local filtering function ---
@@ -990,7 +1054,9 @@ export function createExpenseTrackerApp(domElements) {
     expenseList.addEventListener('click', (e) => {
         const btn = e.target.closest('button');
         if (!btn) return;
-        if (btn.classList.contains('btn-outline-danger') || btn.classList.contains('btn-danger')) {
+        if (btn.classList.contains('receipt-image-btn')) {
+            showReceiptImage(btn.dataset.id);
+        } else if (btn.classList.contains('btn-outline-danger') || btn.classList.contains('btn-danger')) {
             deleteExpense({ target: btn });
         } else if (btn.classList.contains('btn-outline-secondary') || btn.classList.contains('btn-info')) {
             modifyExpense({ target: btn });
@@ -1002,7 +1068,9 @@ export function createExpenseTrackerApp(domElements) {
         cardListEl.addEventListener('click', (e) => {
             const btn = e.target.closest('button');
             if (!btn) return;
-            if (btn.classList.contains('btn-outline-danger') || btn.classList.contains('btn-danger')) {
+            if (btn.classList.contains('receipt-image-btn')) {
+                showReceiptImage(btn.dataset.id);
+            } else if (btn.classList.contains('btn-outline-danger') || btn.classList.contains('btn-danger')) {
                 deleteExpense({ target: btn });
             } else if (btn.classList.contains('btn-outline-secondary') || btn.classList.contains('btn-info')) {
                 modifyExpense({ target: btn });
@@ -1011,6 +1079,9 @@ export function createExpenseTrackerApp(domElements) {
     }
     confirmDeleteBtn.addEventListener('click', handleConfirmDelete);
     confirmModifyBtn.addEventListener('click', handleConfirmModify);
+    document.getElementById('receipt-image-modal')?.addEventListener('hidden.bs.modal', () => {
+        receiptImagePreview.src = '';
+    });
 
     // Initial load
     fetchExpensesForMonth();
@@ -1091,6 +1162,8 @@ document.addEventListener('DOMContentLoaded', () => {
         modifyDescriptionInput: document.getElementById('modify-description'),
         modifyCategoryInput: document.getElementById('modify-category'),
         confirmModifyBtn: document.getElementById('confirm-modify-btn'),
+        receiptImageModal: new bootstrap.Modal(document.getElementById('receipt-image-modal')),
+        receiptImagePreview: document.getElementById('receipt-image-preview'),
         receiptFileInput: document.getElementById('receipt-file-input'),
         receiptCameraInput: document.getElementById('receipt-camera-input'),
         chooseReceiptBtn: document.getElementById('choose-receipt-btn'),

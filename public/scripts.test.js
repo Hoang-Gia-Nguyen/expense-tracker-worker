@@ -66,6 +66,8 @@ function buildHTML() {
 
     <!-- Modify modal -->
     <div id="modify-expense-modal"></div>
+    <div id="receipt-image-modal"></div>
+    <img id="receipt-image-preview" />
     <form id="modify-expense-form"></form>
     <input id="modify-expense-id" />
     <input id="modify-date" />
@@ -206,6 +208,8 @@ async function bootApp({
     modifyDescriptionInput: document.getElementById('modify-description'),
     modifyCategoryInput: document.getElementById('modify-category'),
     confirmModifyBtn: document.getElementById('confirm-modify-btn'),
+    receiptImageModal: new bootstrap.Modal(document.getElementById('receipt-image-modal')),
+    receiptImagePreview: document.getElementById('receipt-image-preview'),
     receiptFileInput: document.getElementById('receipt-file-input'),
     receiptCameraInput: document.getElementById('receipt-camera-input'),
     chooseReceiptBtn: document.getElementById('choose-receipt-btn'),
@@ -248,7 +252,7 @@ function getAllRows(document) {
 
 /** ---------- Sample Data ---------- */
 const SAMPLE_EXPENSES = [
-  { rowid: 1, date: '2025-08-09', amount: 3000000, description: 'Lunch', category: 'Food' },
+  { rowid: 1, date: '2025-08-09', amount: 3000000, description: 'Lunch', category: 'Food', receiptImageId: 'receipt-1' },
   { rowid: 2, date: '2025-08-08', amount: 500000, description: 'Bus', category: 'Transportation' },
   { rowid: 3, date: '2025-08-09', amount: 3000000, description: 'Dinner', category: 'Food' },
   { rowid: 4, date: '2025-08-09', amount: 1200000, description: 'Movie', category: 'Entertainment' },
@@ -545,23 +549,23 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
     });
 
     fetchMock.mockImplementation(async (url, options = {}) => {
-      if (url === '/api/expenses/extract') {
+      if (url === '/api/expenses/extract?save=true') {
         const image = options.body.get('image');
         return {
           ok: true,
           text: async () => JSON.stringify({
             merchant: image.name,
+            saved: true,
             items: [{
               date: '2025-08-09',
               amount: 125000,
               description: image.name,
               category: 'Food',
+              rowid: image.name === 'breakfast.jpg' ? 101 : 102,
+              receiptImageId: image.name === 'breakfast.jpg' ? 'receipt-1' : 'receipt-2',
             }],
           }),
         };
-      }
-      if (url === '/api/expense' && options.method === 'POST') {
-        return { ok: true, status: 201, text: async () => 'Expense added successfully' };
       }
       if (typeof url === 'string' && url.startsWith('/api/expense?')) {
         return { ok: true, json: async () => [] };
@@ -586,22 +590,51 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
 
     await app.extractReceipt();
 
-    const extractionCalls = fetchMock.mock.calls.filter(([url]) => url === '/api/expenses/extract');
-    const expensePosts = fetchMock.mock.calls.filter(([url, options]) =>
-      url === '/api/expense' && options?.method === 'POST'
-    );
+    const extractionCalls = fetchMock.mock.calls.filter(([url]) => url === '/api/expenses/extract?save=true');
     expect(extractionCalls).toHaveLength(2);
-    expect(expensePosts).toHaveLength(2);
-    expect(expensePosts.map(([, options]) => JSON.parse(options.body).description).sort()).toEqual([
+    expect(extractionCalls.map(([, options]) => options.body.get('image').name).sort()).toEqual([
       'breakfast.jpg',
       'lunch.png',
     ]);
+    expect(fetchMock.mock.calls.some(([url, options]) =>
+      url === '/api/expense' && options?.method === 'POST'
+    )).toBe(false);
     expect(document.getElementById('description').value).toBe('');
     expect(document.getElementById('receipt-scan-status').textContent).toContain('2 expenses added automatically');
     expect(document.getElementById('receipt-scan-status').textContent).toContain('Edit any result');
     expect(document.getElementById('receipt-scan-results').textContent).toContain('Added');
 
     cleanup();
+  });
+
+  it('compresses a large receipt before uploading and releases the decoded image', async () => {
+    const { window, fetchMock, app, cleanup } = await bootApp({
+      initialGet: { ok: true, json: async () => [] },
+    });
+    const close = vi.fn();
+    window.createImageBitmap = vi.fn().mockResolvedValue({ width: 4000, height: 3000, close });
+    const context = { fillRect: vi.fn(), drawImage: vi.fn() };
+    vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+    vi.spyOn(window.HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (callback) {
+      expect(this.width).toBe(2200);
+      expect(this.height).toBe(1650);
+      callback(new window.Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }));
+    });
+    fetchMock.mockImplementation(async (url) => url === '/api/expenses/extract?save=true'
+      ? { ok: true, text: async () => JSON.stringify({ saved: true, items: [] }) }
+      : { ok: true, json: async () => [] });
+    try {
+      app.selectReceiptFiles([new window.File([new Uint8Array(2_000_000)], 'large.png', { type: 'image/png' })]);
+      await app.extractReceipt();
+      const [, options] = fetchMock.mock.calls.find(([url]) => url === '/api/expenses/extract?save=true');
+      const uploaded = options.body.get('image');
+      expect(uploaded.name).toBe('large.jpg');
+      expect(uploaded.type).toBe('image/jpeg');
+      expect(uploaded.size).toBeLessThan(1_850_000);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      cleanup();
+    }
   });
 
   it('updates an expense via modal and refreshes list with success message', async () => {
@@ -736,6 +769,27 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
 
     expect(logSpy).toHaveBeenCalledWith('Expense deleted successfully!');
     expect(hideSpy).toHaveBeenCalled();
+
+    cleanup();
+  });
+
+  it('enables receipt image viewing only for scanned expenses', async () => {
+    const { document, showSpy, cleanup } = await bootApp({
+      initialGet: { ok: true, json: async () => SAMPLE_EXPENSES },
+    });
+
+    const scannedButton = document.querySelector('#expense-list .receipt-image-btn[data-id="1"]');
+    const manualButton = document.querySelector('#expense-list .receipt-image-btn[data-id="2"]');
+    expect(scannedButton.disabled).toBe(false);
+    expect(manualButton.disabled).toBe(true);
+    expect(manualButton.title).toContain('No receipt image');
+
+    scannedButton.dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true }));
+
+    expect(showSpy).toHaveBeenCalled();
+    expect(document.getElementById('receipt-image-preview').src).toContain(
+      '/api/expenses/receipt-image?expenseId=1'
+    );
 
     cleanup();
   });

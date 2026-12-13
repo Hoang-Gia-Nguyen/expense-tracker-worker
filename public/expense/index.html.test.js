@@ -92,4 +92,12 @@ describe('index.html structure', () => {
     expect(scanButton.disabled).toBe(true);
   });
 
+  it('includes the receipt image preview modal', () => {
+    const modal = document.getElementById('receipt-image-modal');
+    const preview = document.getElementById('receipt-image-preview');
+    expect(modal).toBeTruthy();
+    expect(preview).toBeTruthy();
+    expect(preview.tagName).toBe('IMG');
+  });
+
 });

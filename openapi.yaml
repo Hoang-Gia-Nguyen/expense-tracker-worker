@@ -107,7 +107,15 @@ paths:
   /api/expenses/extract:
     post:
       summary: Extract expenses from a receipt image
-      description: Sends a receipt image to the configured vision model and returns normalized expense rows for the client to save automatically.
+      description: Sends a receipt image to the configured vision model. With save=true, also stores the image in D1 and creates the extracted expenses automatically.
+      parameters:
+        - name: save
+          in: query
+          required: false
+          description: Store the receipt image and insert the extracted expenses when true.
+          schema:
+            type: boolean
+            default: false
       requestBody:
         required: true
         content:
@@ -142,6 +150,34 @@ paths:
           description: The AI provider could not complete the extraction.
         '503':
           description: AI_API_KEY is not configured.
+
+  /api/expenses/receipt-image:
+    get:
+      summary: Get the stored receipt image for an expense
+      parameters:
+        - name: expenseId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The stored receipt image.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: The expense has no stored receipt image.
 
   /api/summary:
     get:
@@ -385,10 +421,19 @@ components:
         merchant:
           type: string
           nullable: true
+        saved:
+          type: boolean
         items:
           type: array
           items:
-            $ref: '#/components/schemas/NewExpense'
+            allOf:
+              - $ref: '#/components/schemas/NewExpense'
+              - type: object
+                properties:
+                  rowid:
+                    type: integer
+                  receiptImageId:
+                    type: string
     InsightsResponse:
       type: object
       properties:

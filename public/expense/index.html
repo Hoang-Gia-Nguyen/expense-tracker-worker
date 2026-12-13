@@ -179,6 +179,21 @@
     <script type="module" src="/settings.js"></script>
     <script type="module" src="/scripts.js"></script>
 
+    <!-- Receipt Image Modal -->
+    <div class="modal fade" id="receipt-image-modal" tabindex="-1" aria-labelledby="receiptImageModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="receiptImageModalLabel">Receipt image</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center bg-body-tertiary">
+                    <img id="receipt-image-preview" class="img-fluid rounded" alt="Receipt image">
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Modify Expense Modal -->
     <div class="modal fade" id="modify-expense-modal" tabindex="-1" aria-labelledby="modifyExpenseModalLabel" aria-hidden="true">
         <div class="modal-dialog">

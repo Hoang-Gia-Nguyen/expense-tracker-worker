@@ -4,6 +4,22 @@ CREATE INDEX idx_expense_date ON expense(Date);
 CREATE INDEX idx_expense_category ON expense(Category);
 CREATE INDEX idx_expense_y_m
 ON expense (strftime('%Y', Date), strftime('%m', Date));
+
+-- Receipt images and their links to automatically extracted expenses
+CREATE TABLE IF NOT EXISTS receipt_image (
+  Id TEXT PRIMARY KEY,
+  MimeType TEXT NOT NULL,
+  FileName TEXT,
+  ImageData BLOB NOT NULL,
+  CreatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS expense_receipt (
+  ExpenseId INTEGER PRIMARY KEY,
+  ReceiptImageId TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_expense_receipt_image
+ON expense_receipt(ReceiptImageId);
+
 CREATE VIEW v_expense_clean AS
 SELECT
   rowid                           AS expense_id,

@@ -10,6 +10,7 @@ const invoiceExtractionRouter = Router();
 const DEFAULT_AI_API_URL = 'https://ai-pc2.dolly-leaffish.ts.net/v1';
 const DEFAULT_AI_MODEL = 'gpt-6.2-astra';
 const MAX_RECEIPT_BYTES = 8 * 1024 * 1024;
+const MAX_STORED_RECEIPT_BYTES = 1_850_000;
 const MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 const PROVIDER_TIMEOUT_MS = 180_000;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -97,6 +98,7 @@ async function parseReceiptForm(request) {
   return {
     imageType,
     imageBytes: buffer,
+    imageName: typeof image.name === 'string' ? image.name.slice(0, 255) : '',
     categories: parseCategories(form.get('categories')),
   };
 }
@@ -162,6 +164,40 @@ function normalizeReceipt(payload, categories, fallbackDate) {
   };
 }
 
+async function saveExtractedReceipt(env, receipt, imageType, imageName, imageBytes) {
+  const db = env.D1_DATABASE;
+  if (!db) {
+    throw new AppError('Receipt storage is not configured', 503);
+  }
+
+  const receiptImageId = crypto.randomUUID();
+  const statements = [db.prepare(
+    'INSERT INTO receipt_image (Id, MimeType, FileName, ImageData) VALUES (?, ?, ?, ?)'
+  ).bind(receiptImageId, imageType, imageName, imageBytes)];
+
+  for (const item of receipt.items) {
+    statements.push(db.prepare(
+      'INSERT INTO expense (Date, Amount, Description, Category) VALUES (?, ?, ?, ?)'
+    ).bind(item.date, item.amount, item.description, item.category));
+    // Each link follows its expense insert within the same D1 transaction.
+    statements.push(db.prepare(
+      'INSERT INTO expense_receipt (ExpenseId, ReceiptImageId) VALUES (last_insert_rowid(), ?)'
+    ).bind(receiptImageId));
+  }
+
+  const results = await db.batch(statements);
+
+  return {
+    merchant: receipt.merchant,
+    items: receipt.items.map((item, index) => ({
+      ...item,
+      rowid: results[1 + index * 2].meta.last_row_id,
+      receiptImageId,
+    })),
+    saved: true,
+  };
+}
+
 invoiceExtractionRouter.post('/api/expenses/extract', async (request, env, context) => {
   const headers = {
     ...getCorsHeaders(request),
@@ -174,7 +210,11 @@ invoiceExtractionRouter.post('/api/expenses/extract', async (request, env, conte
       throw new AppError('Receipt extraction is not configured', 503);
     }
 
-    const { imageType, imageBytes, categories } = await parseReceiptForm(request);
+    const { imageType, imageBytes, imageName, categories } = await parseReceiptForm(request);
+    const shouldSave = new URL(request.url).searchParams.get('save') === 'true';
+    if (shouldSave && imageBytes.byteLength > MAX_STORED_RECEIPT_BYTES) {
+      throw new AppError('Receipt image is too large to store', 413);
+    }
     const fallbackDate = todayInVietnam();
     const apiBase = (env.AI_API_URL || DEFAULT_AI_API_URL).replace(/\/+$/, '');
     const model = env.AI_MODEL || DEFAULT_AI_MODEL;
@@ -239,13 +279,64 @@ invoiceExtractionRouter.post('/api/expenses/extract', async (request, env, conte
     }
 
     const content = providerPayload?.choices?.[0]?.message?.content;
-    const receipt = normalizeReceipt(
+    let receipt = normalizeReceipt(
       parseProviderJson(content),
       categories,
       fallbackDate,
     );
 
+    if (shouldSave && receipt.items.length > 0) {
+      receipt = await saveExtractedReceipt(
+        env,
+        receipt,
+        imageType,
+        imageName,
+        imageBytes,
+      );
+    }
+
     return new Response(JSON.stringify(receipt), { status: 200, headers });
+  } catch (error) {
+    return errorHandlerMiddleware(error, request, env, context);
+  }
+});
+
+invoiceExtractionRouter.get('/api/expenses/receipt-image', async (request, env, context) => {
+  const headers = {
+    ...getCorsHeaders(request),
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
+
+  try {
+    const expenseId = Number(new URL(request.url).searchParams.get('expenseId'));
+    if (!Number.isSafeInteger(expenseId) || expenseId <= 0) {
+      throw new AppError('A valid expense ID is required', 400);
+    }
+    if (!env.D1_DATABASE) {
+      throw new AppError('Receipt storage is not configured', 503);
+    }
+
+    const image = await env.D1_DATABASE.prepare(
+      'SELECT ri.MimeType AS mimeType, ri.ImageData AS imageData ' +
+      'FROM expense_receipt er JOIN receipt_image ri ON ri.Id = er.ReceiptImageId ' +
+      'WHERE er.ExpenseId = ?'
+    ).bind(expenseId).first();
+
+    if (!image) {
+      throw new AppError('Receipt image not found', 404);
+    }
+
+    const imageData = Array.isArray(image.imageData)
+      ? new Uint8Array(image.imageData)
+      : image.imageData;
+    return new Response(imageData, {
+      status: 200,
+      headers: {
+        ...headers,
+        'Content-Type': image.mimeType || 'application/octet-stream',
+      },
+    });
   } catch (error) {
     return errorHandlerMiddleware(error, request, env, context);
   }

@@ -93,6 +93,15 @@ body {
     text-align: center;
 }
 
+.receipt-image-btn:disabled {
+    opacity: 0.35;
+}
+
+#receipt-image-preview {
+    max-height: calc(100vh - 12rem);
+    object-fit: contain;
+}
+
 /* Amount cell — tabular-nums for perfect digit alignment */
 .amount-cell {
     font-variant-numeric: tabular-nums;

@@ -19,6 +19,22 @@ function splitSqlStatements(sql) {
 describe('API Integration Tests (real D1)', () => {
   let mf;
   let db;
+  let providerItems = [];
+
+  async function scanReceipt() {
+    const form = new FormData();
+    form.append('image', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'receipt.jpg', { type: 'image/jpeg' }));
+    form.append('categories', JSON.stringify(['Food', 'Other']));
+    const request = new Request('http://localhost/api/expenses/extract?save=true', {
+      method: 'POST',
+      body: form,
+    });
+    return mf.dispatchFetch(request.url, {
+      method: 'POST',
+      headers: Object.fromEntries(request.headers),
+      body: new Uint8Array(await request.arrayBuffer()),
+    });
+  }
 
   beforeAll(async () => {
     // Bundle the worker with all dependencies inlined
@@ -39,7 +55,15 @@ describe('API Integration Tests (real D1)', () => {
       scriptPath: BUNDLE_PATH,
       compatibilityFlags: ['nodejs_compat'],
       compatibilityDate: '2025-07-27',
-      bindings: { APP_ENV: 'development', ALLOW_UNAUTHENTICATED_LOCAL: 'true' },
+      bindings: {
+        APP_ENV: 'development',
+        ALLOW_UNAUTHENTICATED_LOCAL: 'true',
+        AI_API_KEY: 'test-secret',
+        AI_API_URL: 'https://ai.example/v1',
+      },
+      outboundService: async () => Response.json({
+        choices: [{ message: { content: JSON.stringify({ merchant: 'Test merchant', items: providerItems }) } }],
+      }),
       assets: {
         directory: path.join(PROJECT_ROOT, 'public'),
         binding: 'ASSETS',
@@ -98,6 +122,7 @@ describe('API Integration Tests (real D1)', () => {
     expect(expense).toHaveProperty('amount');
     expect(expense).toHaveProperty('description');
     expect(expense).toHaveProperty('category');
+    expect(expense).toHaveProperty('receiptImageId');
     // Verify NOT uppercase (regression check)
     expect(expense.Date).toBeUndefined();
     expect(expense.Amount).toBeUndefined();
@@ -108,6 +133,84 @@ describe('API Integration Tests (real D1)', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data).toEqual([]);
+  });
+
+  it('stores and serves a receipt image linked to an expense', async () => {
+    const insertExpense = await db.prepare(
+      "INSERT INTO expense (Date, Amount, Description, Category) VALUES ('2026-06-08T00:00:00Z', 88000, 'Scanned coffee', 'Food')"
+    ).run();
+    const expenseId = insertExpense.meta.last_row_id;
+    const receiptImageId = 'integration-receipt';
+    const imageBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+
+    await db.prepare(
+      'INSERT INTO receipt_image (Id, MimeType, FileName, ImageData) VALUES (?, ?, ?, ?)'
+    ).bind(receiptImageId, 'image/jpeg', 'coffee.jpg', imageBytes).run();
+    await db.prepare(
+      'INSERT INTO expense_receipt (ExpenseId, ReceiptImageId) VALUES (?, ?)'
+    ).bind(expenseId, receiptImageId).run();
+
+    const response = await mf.dispatchFetch(
+      `http://localhost/api/expenses/receipt-image?expenseId=${expenseId}`
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(imageBytes);
+
+    const listResponse = await mf.dispatchFetch('http://localhost/api/expense?year=2026&month=06');
+    const expenses = await listResponse.json();
+    const savedExpense = expenses.find(expense => expense.rowid === expenseId);
+    expect(savedExpense.receiptImageId).toBe(receiptImageId);
+  });
+
+  it('saves multiple extracted expenses with a shared image and removes it after the final expense is deleted', async () => {
+    providerItems = [
+      { date: '2026-12-13', amount: 50000, description: 'First receipt', category: 'Food' },
+      { date: '2026-12-13', amount: 60000, description: 'Second receipt', category: 'Other' },
+    ];
+    const response = await scanReceipt();
+    expect(response.status).toBe(200);
+    const receipt = await response.json();
+    expect(receipt.saved).toBe(true);
+    expect(receipt.items).toHaveLength(2);
+    const [first, second] = receipt.items;
+    expect(Number.isSafeInteger(first.rowid)).toBe(true);
+    expect(second.rowid).not.toBe(first.rowid);
+    expect(second.receiptImageId).toBe(first.receiptImageId);
+
+    const removeExpense = id => mf.dispatchFetch('http://localhost/api/expense', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    expect((await removeExpense(first.rowid)).status).toBe(200);
+    const imageResponse = await mf.dispatchFetch(`http://localhost/api/expenses/receipt-image?expenseId=${second.rowid}`);
+    expect(imageResponse.status).toBe(200);
+    expect(new Uint8Array(await imageResponse.arrayBuffer())).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    expect((await removeExpense(second.rowid)).status).toBe(200);
+    expect(await db.prepare('SELECT Id FROM receipt_image WHERE Id = ?').bind(first.receiptImageId).first()).toBeNull();
+    expect(await db.prepare('SELECT ExpenseId FROM expense_receipt WHERE ReceiptImageId = ?').bind(first.receiptImageId).first()).toBeNull();
+    expect((await mf.dispatchFetch(`http://localhost/api/expenses/receipt-image?expenseId=${second.rowid}`)).status).toBe(404);
+  });
+
+  it('rolls back the image and every expense when a receipt link cannot be saved', async () => {
+    const counts = async () => Promise.all(['expense', 'receipt_image', 'expense_receipt'].map(table =>
+      db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).first('count')
+    ));
+    const before = await counts();
+    await db.prepare(`CREATE TRIGGER reject_receipt_link BEFORE INSERT ON expense_receipt
+      WHEN (SELECT Description FROM expense WHERE rowid = NEW.ExpenseId) = 'Reject receipt'
+      BEGIN SELECT RAISE(ABORT, 'forced receipt link failure'); END`).run();
+    try {
+      providerItems = [
+        { date: '2026-12-13', amount: 50000, description: 'Valid receipt', category: 'Food' },
+        { date: '2026-12-13', amount: 60000, description: 'Reject receipt', category: 'Food' },
+      ];
+      expect((await scanReceipt()).status).toBe(500);
+      expect(await counts()).toEqual(before);
+    } finally {
+      await db.prepare('DROP TRIGGER reject_receipt_link').run();
+    }
   });
 
   it('GET /api/expense returns 400 for missing params', async () => {

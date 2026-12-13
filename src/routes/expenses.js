@@ -30,7 +30,9 @@ expensesRouter.get('/api/expense', async (request, env, context) => {
 
         const db = env.D1_DATABASE;
         const stmt = db.prepare(
-            "SELECT rowid, Date AS date, Amount AS amount, Description AS description, Category AS category FROM expense WHERE strftime('%Y', Date) = ? AND strftime('%m', Date) = ?"
+            "SELECT e.rowid, e.Date AS date, e.Amount AS amount, e.Description AS description, e.Category AS category, er.ReceiptImageId AS receiptImageId " +
+            "FROM expense e LEFT JOIN expense_receipt er ON er.ExpenseId = e.rowid " +
+            "WHERE strftime('%Y', e.Date) = ? AND strftime('%m', e.Date) = ?"
         );
         const { results } = await stmt.bind(year, month.padStart(2, '0')).all();
 
@@ -111,6 +113,14 @@ expensesRouter.delete('/api/expense', async (request, env, context) => {
         const result = await stmt.bind(id).run();
 
         if (result.meta.changes > 0) {
+            await db.prepare(
+                'DELETE FROM receipt_image WHERE Id IN (' +
+                'SELECT ReceiptImageId FROM expense_receipt WHERE ExpenseId = ?' +
+                ') AND NOT EXISTS (' +
+                'SELECT 1 FROM expense_receipt WHERE ReceiptImageId = receipt_image.Id AND ExpenseId <> ?' +
+                ')'
+            ).bind(id, id).run();
+            await db.prepare("DELETE FROM expense_receipt WHERE ExpenseId = ?").bind(id).run();
             return new Response('Expense deleted successfully', { status: 200, headers });
         } else {
             throw new AppError('Expense not found or delete failed', 404);

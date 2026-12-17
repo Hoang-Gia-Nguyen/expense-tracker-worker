@@ -75,6 +75,20 @@ describe('POST /api/expenses/extract', () => {
     expect(providerBody.messages[1].content[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/);
   });
 
+  it('uses the 9Gateway endpoint when no provider URL is configured', async () => {
+    const providerFetch = vi.fn().mockResolvedValue(new Response('denied', { status: 401 }));
+    vi.stubGlobal('fetch', providerFetch);
+
+    const response = await worker.fetch(
+      createReceiptRequest(),
+      createEnv({ AI_API_URL: undefined }),
+    );
+
+    expect(response.status).toBe(502);
+    expect(providerFetch).toHaveBeenCalledOnce();
+    expect(providerFetch.mock.calls[0][0]).toBe('https://api.9gateway.stream/v1/chat/completions');
+  });
+
   it('returns 503 when the Cloudflare secret is missing', async () => {
     const providerFetch = vi.fn();
     vi.stubGlobal('fetch', providerFetch);

@@ -8,7 +8,7 @@ import { recordReceiptScan } from '../utils/receiptTelemetry';
 
 const invoiceExtractionRouter = Router();
 
-const DEFAULT_AI_API_URL = 'https://ai-pc2.dolly-leaffish.ts.net/v1';
+const DEFAULT_AI_API_URL = 'https://api.9gateway.stream/v1';
 const DEFAULT_AI_MODEL = 'gpt-6.2-astra';
 const MAX_RECEIPT_BYTES = 8 * 1024 * 1024;
 const MAX_STORED_RECEIPT_BYTES = 1_850_000;

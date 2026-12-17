@@ -1,30 +1,142 @@
-/* Theme CSS — overrides Bootstrap CSS custom properties for light/dark modes */
-/* Applied via data-bs-theme attribute on <html> */
+/* Shared semantic tokens and Bootstrap overrides for light and dark modes. */
 
-/* ── Light theme (default) ── */
+:root,
 [data-bs-theme="light"] {
-  --bs-primary: #1E3A5F;
-  --bs-primary-rgb: 30, 58, 95;
-  --bs-secondary: #2563EB;
-  --bs-secondary-rgb: 37, 99, 235;
-  --bs-success: #059669;
-  --bs-success-rgb: 5, 150, 105;
-  --bs-body-bg: #F8FAFC;
-  --bs-body-color: #0F172A;
-  --bs-border-color: #E2E8F0;
-  --bs-surface-bg: #FFFFFF;
+  color-scheme: light;
+  --font-sans: "Be Vietnam Pro", "Segoe UI", sans-serif;
+
+  --color-canvas: #F4F7F3;
+  --color-surface: #FFFFFF;
+  --color-surface-recessed: #E6EEE8;
+  --color-ink: #17231D;
+  --color-ink-muted: #53635A;
+  --color-border: #D4DFD7;
+  --color-border-strong: #B8C8BD;
+  --color-row-hover: #F0F5F1;
+
+  --color-primary: #1E6047;
+  --color-primary-solid: #1E6047;
+  --color-primary-solid-hover: #164A36;
+  --color-primary-soft: #E5F1EB;
+  --color-on-primary: #FFFFFF;
+
+  --color-success: #197554;
+  --color-success-solid: #1B7958;
+  --color-on-success: #FFFFFF;
+  --color-warning: #7D5307;
+  --color-warning-solid: #9F6608;
+  --color-on-warning: #FFFFFF;
+  --color-danger: #A93627;
+  --color-danger-solid: #B6402F;
+  --color-danger-soft: #FBE9E5;
+  --color-on-danger: #FFFFFF;
+
+  --color-focus: #0B6F8F;
+  --focus-halo: rgba(11, 111, 143, 0.2);
+  --color-chart-grid: rgba(23, 35, 29, 0.1);
+
+  --sidebar-bg: #173529;
+  --sidebar-ink: #F4F8F5;
+  --sidebar-muted: #B9CEC3;
+  --sidebar-hover: rgba(255, 255, 255, 0.07);
+  --sidebar-active-bg: rgba(234, 185, 83, 0.16);
+  --sidebar-accent: #EAB953;
+  --sidebar-border: rgba(255, 255, 255, 0.12);
+
+  --radius-panel: 20px;
+  --radius-panel-small: 14px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --shadow-panel: 0 1px 2px rgba(23, 35, 29, 0.04), 0 14px 34px rgba(23, 35, 29, 0.05);
+  --shadow-modal: 0 24px 64px rgba(8, 22, 15, 0.24);
+
+  --bs-body-bg: var(--color-canvas);
+  --bs-body-color: var(--color-ink);
+  --bs-border-color: var(--color-border);
+  --bs-border-color-translucent: var(--color-border);
+  --bs-tertiary-bg: var(--color-surface-recessed);
+  --bs-secondary-bg: var(--color-surface-recessed);
+  --bs-secondary-color: var(--color-ink-muted);
+  --bs-emphasis-color: var(--color-ink);
+  --bs-primary: #1E6047;
+  --bs-primary-rgb: 30, 96, 71;
+  --bs-secondary: #53635A;
+  --bs-secondary-rgb: 83, 99, 90;
+  --bs-success: #1B7958;
+  --bs-success-rgb: 27, 121, 88;
+  --bs-warning: #9F6608;
+  --bs-warning-rgb: 159, 102, 8;
+  --bs-danger: #B6402F;
+  --bs-danger-rgb: 182, 64, 47;
+  --bs-info: #16817A;
+  --bs-info-rgb: 22, 129, 122;
+  --bs-link-color: var(--color-primary);
+  --bs-link-hover-color: var(--color-primary-solid-hover);
 }
 
-/* ── Dark theme ── */
 [data-bs-theme="dark"] {
-  --bs-primary: #0F172A;
-  --bs-primary-rgb: 15, 23, 42;
-  --bs-secondary: #3B82F6;
-  --bs-secondary-rgb: 59, 130, 246;
-  --bs-success: #10B981;
-  --bs-success-rgb: 16, 185, 129;
-  --bs-body-bg: #0F172A;
-  --bs-body-color: #F1F5F9;
-  --bs-border-color: rgba(255, 255, 255, 0.08);
-  --bs-surface-bg: #1E293B;
+  color-scheme: dark;
+  --color-canvas: #111A16;
+  --color-surface: #192720;
+  --color-surface-recessed: #22352B;
+  --color-ink: #EAF2EC;
+  --color-ink-muted: #A5B8AD;
+  --color-border: #31463B;
+  --color-border-strong: #476052;
+  --color-row-hover: #1E3027;
+
+  --color-primary: #8DCFAF;
+  --color-primary-solid: #287A58;
+  --color-primary-solid-hover: #1F674A;
+  --color-primary-soft: #1D3A2D;
+  --color-on-primary: #FFFFFF;
+
+  --color-success: #86D4AE;
+  --color-success-solid: #4C9F7A;
+  --color-on-success: #081B12;
+  --color-warning: #E3B65A;
+  --color-warning-solid: #D9A441;
+  --color-on-warning: #1D1707;
+  --color-danger: #F08A77;
+  --color-danger-solid: #D45A47;
+  --color-danger-soft: #42221D;
+  --color-on-danger: #220806;
+
+  --color-focus: #F2B84B;
+  --focus-halo: rgba(242, 184, 75, 0.24);
+  --color-chart-grid: rgba(234, 242, 236, 0.12);
+
+  --sidebar-bg: #0D1D16;
+  --sidebar-ink: #F0F6F2;
+  --sidebar-muted: #A7BFAF;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active-bg: rgba(234, 185, 83, 0.14);
+  --sidebar-accent: #F0BF60;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.25), 0 18px 40px rgba(0, 0, 0, 0.18);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.5);
+
+  --bs-body-bg: var(--color-canvas);
+  --bs-body-color: var(--color-ink);
+  --bs-border-color: var(--color-border);
+  --bs-border-color-translucent: var(--color-border);
+  --bs-tertiary-bg: var(--color-surface-recessed);
+  --bs-secondary-bg: var(--color-surface-recessed);
+  --bs-secondary-color: var(--color-ink-muted);
+  --bs-emphasis-color: var(--color-ink);
+  --bs-primary: #8DCFAF;
+  --bs-primary-rgb: 141, 207, 175;
+  --bs-secondary: #A5B8AD;
+  --bs-secondary-rgb: 165, 184, 173;
+  --bs-success: #86D4AE;
+  --bs-success-rgb: 134, 212, 174;
+  --bs-warning: #E3B65A;
+  --bs-warning-rgb: 227, 182, 90;
+  --bs-danger: #F08A77;
+  --bs-danger-rgb: 240, 138, 119;
+  --bs-info: #7BCFC9;
+  --bs-info-rgb: 123, 207, 201;
+  --bs-link-color: var(--color-primary);
+  --bs-link-hover-color: #B5E5CA;
 }

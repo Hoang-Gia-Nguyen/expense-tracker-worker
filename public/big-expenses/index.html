@@ -1,280 +1,324 @@
 <!DOCTYPE html>
-<html lang="en">
-<script>
-  (function() {
-    try {
-      var s = JSON.parse(localStorage.getItem('expense_tracker_settings'));
-      if (s && s.theme) {
-        document.documentElement.setAttribute('data-bs-theme', s.theme);
-        var toggleBtn = document.getElementById('theme-toggle-btn');
-        if (toggleBtn) {
-          var icon = toggleBtn.querySelector('i');
-          if (icon) {
-            icon.className = s.theme === 'dark' ? 'bi bi-moon-fill' : 'bi bi-sun-fill';
-          }
-          toggleBtn.title = s.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-        }
-      }
-    } catch(e) {}
-  })();
-</script>
+<html lang="en" data-bs-theme="light">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Big Expenses - Expense Tracker</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap">
-    <link rel="stylesheet" href="/theme.css">
-    <link rel="icon" type="image/png" href="/favico.png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Big Expenses - Expense Tracker</title>
+  <script>
+    (function () {
+      try {
+        var settings = JSON.parse(localStorage.getItem('expense_tracker_settings'));
+        if (settings && settings.theme) {
+          document.documentElement.setAttribute('data-bs-theme', settings.theme);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" type="image/png" href="/favico.png">
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg bg-body-tertiary">
-        <div class="container">
-            <a class="navbar-brand" href="#">Expense Tracker</a>
-            <div class="navbar-nav">
-                <a class="nav-link" href="/expense">Expense</a>
-                <a class="nav-link" href="/summary">Summary</a>
-                <a class="nav-link" href="/insights">Insights</a>
-                <a class="nav-link" href="/investments">Investments</a>
-                <a class="nav-link active" aria-current="page" href="/big-expenses">Big Expenses</a>
-            </div>
-            <div class="navbar-nav ms-auto">
-                <button class="btn btn-outline-secondary btn-sm" id="theme-toggle-btn" title="Switch to dark theme">
-                    <i class="bi bi-sun-fill"></i>
-                </button>
-                <button class="btn btn-outline-secondary btn-sm" id="settings-btn" title="Settings">
-                    <i class="bi bi-gear-fill"></i>
-                </button>
-            </div>
-        </div>
-    </nav>
-    <div class="container mt-5">
-        <h1 class="mb-4 text-center">Big Expenses</h1>
-        <p class="text-muted text-center mb-4">Record large yearly expenses (home renovation, etc.). These are not counted in monthly statistics.</p>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
 
-        <!-- Year Picker -->
-        <div class="row mb-4">
-            <div class="col-md-4 col-lg-3 mx-auto">
-                <div class="input-group">
-                    <span class="input-group-text"><i class="bi bi-calendar3"></i></span>
-                    <input type="number" class="form-control" id="year-picker" min="2000" max="2099" step="1">
-                </div>
-            </div>
-        </div>
+  <header class="mobile-topbar">
+    <a class="mobile-brand" href="/expense/" aria-label="Expense Tracker home">
+      <span class="brand-mark" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
+      <span>Expense Tracker</span>
+    </a>
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="app-sidebar" aria-expanded="false" aria-label="Open navigation">
+      <i class="bi bi-list" aria-hidden="true"></i>
+    </button>
+  </header>
+  <div class="nav-backdrop" id="nav-backdrop" data-nav-close hidden></div>
 
-        <!-- Yearly Total -->
-        <div id="yearly-total" class="text-center mb-4 h3"></div>
-
-        <!-- Loading / Error -->
-        <div id="loading-spinner" class="text-center mb-4 d-none">
-            <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">Loading...</span>
-            </div>
-        </div>
-        <div id="error-message" class="alert alert-danger d-none" role="alert"></div>
-
-        <!-- Add Form -->
-        <div class="card mb-4">
-            <div class="card-body">
-                <h5 class="card-title">Add New Big Expense</h5>
-                <form id="big-expense-form">
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label for="date" class="form-label">Date</label>
-                            <input type="date" class="form-control" id="date" required>
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label for="amount" class="form-label">Amount (in ₫)</label>
-                            <input type="text" inputmode="decimal" class="form-control" id="amount" placeholder="Enter amount" required>
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label for="description" class="form-label">Description</label>
-                        <input type="text" class="form-control" id="description" placeholder="Enter description" required>
-                    </div>
-                    <button type="submit" class="btn btn-primary mt-3">Add Big Expense</button>
-                </form>
-            </div>
-        </div>
-
-        <!-- Expenses List -->
-        <h2>Records</h2>
-        <div id="empty-state" class="text-center text-muted my-5 d-none">
-            <i class="bi bi-inbox" style="font-size: 3rem;"></i>
-            <p class="mt-2">No big expenses recorded for this year.</p>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-striped table-hover">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th class="text-end">Amount</th>
-                        <th>Description</th>
-                        <th class="text-center">Actions</th>
-                    </tr>
-                </thead>
-                <tbody id="big-expense-list">
-                </tbody>
-            </table>
-        </div>
+  <nav class="app-sidebar" id="app-sidebar" aria-label="Primary navigation">
+    <div class="sidebar-head">
+      <a class="app-brand" href="/expense/">
+        <span class="brand-mark" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
+        <span>Expense Tracker</span>
+      </a>
+      <button type="button" class="sidebar-close" data-nav-close aria-label="Close navigation">
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
+      </button>
     </div>
+    <div class="sidebar-nav">
+      <a class="nav-link" href="/expense"><i class="bi bi-receipt-cutoff" aria-hidden="true"></i><span>Expenses</span></a>
+      <a class="nav-link" href="/summary"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Summary</span></a>
+      <a class="nav-link" href="/insights"><i class="bi bi-lightbulb" aria-hidden="true"></i><span>Insights</span></a>
+      <a class="nav-link" href="/investments"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span>Investments</span></a>
+      <a class="nav-link active" aria-current="page" href="/big-expenses"><i class="bi bi-house-gear" aria-hidden="true"></i><span>Big Expenses</span></a>
+    </div>
+    <div class="sidebar-footer">
+      <button type="button" class="sidebar-control" id="theme-toggle-btn" title="Switch to dark theme" aria-label="Switch to dark mode">
+        <i class="bi bi-sun-fill" aria-hidden="true"></i>
+        <span data-theme-label>Dark mode</span>
+      </button>
+      <button type="button" class="sidebar-control" id="settings-btn" title="Settings" aria-label="Open settings">
+        <i class="bi bi-gear-fill" aria-hidden="true"></i>
+        <span>Settings</span>
+      </button>
+    </div>
+  </nav>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script type="module" src="/settings.js"></script>
-    <script type="module">
-        import { initSettings, openSettingsModal, toggleTheme } from '/settings.js';
-        import { escapeHtml } from '/escapeHtml.js';
+  <main class="app-main" id="main-content" tabindex="-1">
+    <div class="page-container">
+      <header class="page-header">
+        <div class="page-title-group">
+          <h1>Big expenses</h1>
+          <p class="page-lede">Track larger yearly purchases separately from your monthly spending.</p>
+        </div>
+        <div class="page-actions">
+          <label class="page-control" for="year-picker">
+            <span>Year</span>
+            <input type="number" class="form-control" id="year-picker" min="2000" max="2099" step="1">
+          </label>
+          <button type="button" class="btn btn-primary" id="big-expense-entry-toggle" data-panel-toggle="big-expense-entry-panel" aria-controls="big-expense-entry-panel" aria-expanded="false">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>Add big expense
+          </button>
+        </div>
+      </header>
 
-        initSettings();
-        document.getElementById('settings-btn')?.addEventListener('click', openSettingsModal);
-        document.getElementById('theme-toggle-btn')?.addEventListener('click', toggleTheme);
+      <div id="yearly-total" class="overview-panel big-expense-overview" aria-live="polite"></div>
 
-        // DOM refs
-        const yearPicker = document.getElementById('year-picker');
-        const form = document.getElementById('big-expense-form');
-        const dateInput = document.getElementById('date');
-        const amountInput = document.getElementById('amount');
-        const descInput = document.getElementById('description');
-        const listEl = document.getElementById('big-expense-list');
-        const emptyState = document.getElementById('empty-state');
-        const yearlyTotalEl = document.getElementById('yearly-total');
-        const loadingSpinner = document.getElementById('loading-spinner');
-        const errorMessage = document.getElementById('error-message');
+      <div id="error-message" class="alert alert-danger d-none" role="alert"></div>
 
-        // Set default year
-        const currentYear = new Date().getFullYear();
-        yearPicker.value = currentYear;
-        dateInput.value = new Date().toISOString().split('T')[0];
+      <section class="entry-panel" id="big-expense-entry-panel" hidden aria-labelledby="big-expense-entry-title">
+        <div class="entry-panel-head">
+          <div>
+            <h2 id="big-expense-entry-title">Add big expense</h2>
+            <p>Record a large purchase without adding it to monthly statistics.</p>
+          </div>
+          <button type="button" class="entry-close" data-panel-close aria-label="Close big expense entry">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
+        </div>
+        <form id="big-expense-form">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label for="date" class="form-label">Date</label>
+              <input type="date" class="form-control" id="date" data-panel-focus required>
+            </div>
+            <div class="col-md-4">
+              <label for="amount" class="form-label">Amount (₫)</label>
+              <input type="text" inputmode="decimal" class="form-control" id="amount" placeholder="Enter amount" autocomplete="off" required>
+            </div>
+            <div class="col-md-4">
+              <label for="description" class="form-label">Description</label>
+              <input type="text" class="form-control" id="description" placeholder="e.g. Kitchen renovation" autocomplete="off" required>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary mt-3">Add big expense</button>
+        </form>
+      </section>
 
-        // Helpers
-        function showError(msg) {
-            errorMessage.textContent = msg;
-            errorMessage.classList.remove('d-none');
+      <section class="ledger-panel" aria-labelledby="big-expenses-list-title">
+        <div class="section-head">
+          <div>
+            <h2 id="big-expenses-list-title">Records</h2>
+            <p class="section-note" id="big-expense-count">Loading records...</p>
+          </div>
+        </div>
+
+        <div id="loading-spinner" class="text-center my-4 d-none">
+          <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading big expenses...</span>
+          </div>
+        </div>
+
+        <div id="empty-state" class="empty-state d-none">
+          <i class="bi bi-house-heart" aria-hidden="true"></i>
+          <p>No big expenses recorded for this year.</p>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-hover ledger-table responsive-ledger">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th class="text-end">Amount</th>
+                <th>Description</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="big-expense-list"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script type="module" src="/settings.js"></script>
+  <script type="module">
+    import { initSettings, openSettingsModal, toggleTheme } from '/settings.js';
+    import { escapeHtml } from '/escapeHtml.js';
+    import { formatVnd, formatLedgerDate, formatNumber } from '/formatters.js';
+
+    initSettings();
+    document.getElementById('settings-btn')?.addEventListener('click', openSettingsModal);
+    document.getElementById('theme-toggle-btn')?.addEventListener('click', toggleTheme);
+
+    const yearPicker = document.getElementById('year-picker');
+    const form = document.getElementById('big-expense-form');
+    const dateInput = document.getElementById('date');
+    const amountInput = document.getElementById('amount');
+    const descInput = document.getElementById('description');
+    const listEl = document.getElementById('big-expense-list');
+    const emptyState = document.getElementById('empty-state');
+    const yearlyTotalEl = document.getElementById('yearly-total');
+    const countEl = document.getElementById('big-expense-count');
+    const loadingSpinner = document.getElementById('loading-spinner');
+    const errorMessage = document.getElementById('error-message');
+
+    const currentYear = new Date().getFullYear();
+    yearPicker.value = currentYear;
+    dateInput.value = new Date().toISOString().split('T')[0];
+
+    amountInput.addEventListener('input', () => {
+      amountInput.value = formatNumber(amountInput.value.replace(/\D/g, ''));
+    });
+
+    function showError(msg) {
+      errorMessage.textContent = msg;
+      errorMessage.classList.remove('d-none');
+    }
+
+    function hideError() {
+      errorMessage.classList.add('d-none');
+    }
+
+    async function fetchBigExpenses(year) {
+      loadingSpinner.classList.remove('d-none');
+      hideError();
+      try {
+        const res = await fetch('/api/big-expenses?year=' + year);
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(text || 'Failed to fetch');
         }
+        return await res.json();
+      } catch (err) {
+        showError(err.message);
+        return { items: [], total: 0 };
+      } finally {
+        loadingSpinner.classList.add('d-none');
+      }
+    }
 
-        function hideError() {
-            errorMessage.classList.add('d-none');
-        }
+    function renderOverview(year, data) {
+      const count = data.items.length;
+      const countText = count + (count === 1 ? ' large purchase' : ' large purchases');
+      yearlyTotalEl.innerHTML = `
+        <div class="overview-main">
+          <p class="metric-label">Total for ${escapeHtml(String(year))}</p>
+          <div class="hero-figure">${formatVnd(data.total)}</div>
+          <p class="overview-note">Tracked separately from monthly spending.</p>
+        </div>
+        <div class="overview-side">
+          <span class="metric-label">Records this year</span>
+          <strong>${escapeHtml(countText)}</strong>
+          <p class="overview-note">A clear view of purchases that affect the yearly plan.</p>
+        </div>
+      `;
+      countEl.textContent = count === 0 ? 'No records for ' + year : count + (count === 1 ? ' record' : ' records') + ' for ' + year;
+    }
 
-        function formatCurrency(amount) {
-            return amount.toLocaleString('vi-VN') + ' ₫';
-        }
+    function render(data) {
+      const year = yearPicker.value;
+      renderOverview(year, data);
+      listEl.innerHTML = '';
 
-        async function fetchBigExpenses(year) {
-            loadingSpinner.classList.remove('d-none');
-            hideError();
-            try {
-                const res = await fetch(`/api/big-expenses?year=${year}`);
-                if (!res.ok) {
-                    const text = await res.text();
-                    throw new Error(text || 'Failed to fetch');
-                }
-                return await res.json();
-            } catch (err) {
-                showError(err.message);
-                return { items: [], total: 0 };
-            } finally {
-                loadingSpinner.classList.add('d-none');
-            }
-        }
+      if (data.items.length === 0) {
+        emptyState.classList.remove('d-none');
+      } else {
+        emptyState.classList.add('d-none');
+      }
 
-        function render(data) {
-            listEl.innerHTML = '';
-            if (data.items.length === 0) {
-                emptyState.classList.remove('d-none');
-            } else {
-                emptyState.classList.add('d-none');
-            }
+      data.items.forEach(item => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td data-label="Date">${escapeHtml(formatLedgerDate(item.date))}</td>
+          <td data-label="Amount" class="text-end amount-cell fw-semibold">${formatVnd(item.amount)}</td>
+          <td data-label="Description">${escapeHtml(item.description)}</td>
+          <td data-label="Actions" class="actions-cell text-end">
+            <button type="button" class="btn btn-sm btn-outline-danger delete-btn" data-id="${item.rowid}" title="Delete big expense" aria-label="Delete big expense: ${escapeHtml(item.description)}">
+              <i class="bi bi-trash" aria-hidden="true"></i>
+            </button>
+          </td>
+        `;
+        listEl.appendChild(tr);
+      });
 
-            data.items.forEach(item => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td>${escapeHtml(item.date)}</td>
-                    <td class="text-end">${formatCurrency(item.amount)}</td>
-                    <td>${escapeHtml(item.description)}</td>
-                    <td class="text-center">
-                        <button class="btn btn-sm btn-outline-danger delete-btn" data-id="${item.rowid}" title="Delete">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </td>
-                `;
-                listEl.appendChild(tr);
+      listEl.querySelectorAll('.delete-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = parseInt(btn.dataset.id, 10);
+          if (!confirm('Delete this big expense?')) return;
+          try {
+            const res = await fetch('/api/big-expenses', {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id }),
             });
-
-            // Delete handlers
-            listEl.querySelectorAll('.delete-btn').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    const id = parseInt(btn.dataset.id);
-                    if (!confirm('Delete this big expense?')) return;
-                    try {
-                        const res = await fetch('/api/big-expenses', {
-                            method: 'DELETE',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ id }),
-                        });
-                        if (!res.ok) {
-                            const text = await res.text();
-                            throw new Error(text || 'Delete failed');
-                        }
-                        await loadAndRender();
-                    } catch (err) {
-                        showError(err.message);
-                    }
-                });
-            });
-        }
-
-        async function loadAndRender() {
-            const year = yearPicker.value;
-            if (!year) return;
-            const data = await fetchBigExpenses(year);
-            render(data);
-            yearlyTotalEl.innerHTML = `Total: <strong>${formatCurrency(data.total)}</strong>`;
-        }
-
-        // Form submit
-        form.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            hideError();
-
-            const rawAmount = amountInput.value.replace(/[.٫,\s]/g, '');
-            const amount = parseInt(rawAmount, 10);
-            if (isNaN(amount) || amount <= 0) {
-                showError('Please enter a valid positive amount.');
-                return;
+            if (!res.ok) {
+              const text = await res.text();
+              throw new Error(text || 'Delete failed');
             }
-
-            const payload = {
-                date: dateInput.value,
-                amount,
-                description: descInput.value.trim(),
-            };
-
-            try {
-                const res = await fetch('/api/big-expenses', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
-                if (!res.ok) {
-                    const text = await res.text();
-                    throw new Error(text || 'Failed to add');
-                }
-                form.reset();
-                dateInput.value = new Date().toISOString().split('T')[0];
-                await loadAndRender();
-            } catch (err) {
-                showError(err.message);
-            }
+            await loadAndRender();
+          } catch (err) {
+            showError(err.message);
+          }
         });
+      });
+    }
 
-        // Year change
-        yearPicker.addEventListener('change', loadAndRender);
+    async function loadAndRender() {
+      const year = yearPicker.value;
+      if (!year) return;
+      const data = await fetchBigExpenses(year);
+      render(data);
+    }
 
-        // Initial load
-        loadAndRender();
-    </script>
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideError();
+
+      const rawAmount = amountInput.value.replace(/[.,\s]/g, '');
+      const amount = parseInt(rawAmount, 10);
+      if (isNaN(amount) || amount <= 0) {
+        showError('Enter a positive amount.');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/big-expenses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            date: dateInput.value,
+            amount,
+            description: descInput.value.trim(),
+          }),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(text || 'Failed to add');
+        }
+        form.reset();
+        dateInput.value = new Date().toISOString().split('T')[0];
+        await loadAndRender();
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    yearPicker.addEventListener('change', loadAndRender);
+    loadAndRender();
+  </script>
 </body>
 </html>

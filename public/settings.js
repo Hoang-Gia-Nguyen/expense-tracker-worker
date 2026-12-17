@@ -5,6 +5,8 @@
 
 const STORAGE_KEY = 'expense_tracker_settings';
 import { escapeHtml, safeColor } from './escapeHtml.js';
+import { CHART_PALETTE } from './palette.js';
+import { initAppShell, initDisclosurePanels, closeAppShell } from './ui.js';
 
 const BUILTIN_CATEGORIES = ['Uncategorized'];
 
@@ -24,27 +26,22 @@ const DEFAULT_SETTINGS = {
   },
   totalBudget: 20000000,
   categoryColors: {
-    Food: '#FF6384',
-    'Medical/Utility': '#4BC0C0',
-    Home: '#FFCE56',
-    Transportation: '#36A2EB',
-    Entertainment: '#9966FF',
-    Baby: '#FF9F40',
-    Gift: '#C9CBCF',
-    Other: '#808080',
-    Uncategorized: '#ADADAD',
+    Food: CHART_PALETTE[0],
+    'Medical/Utility': CHART_PALETTE[1],
+    Home: CHART_PALETTE[2],
+    Transportation: CHART_PALETTE[3],
+    Entertainment: CHART_PALETTE[4],
+    Baby: CHART_PALETTE[5],
+    Gift: CHART_PALETTE[6],
+    Other: CHART_PALETTE[7],
+    Uncategorized: CHART_PALETTE[8],
   },
   categoryOrder: ['Food', 'Baby', 'Medical/Utility', 'Home', 'Transportation', 'Entertainment', 'Gift', 'Other', 'Uncategorized'],
   startOfMonthCategories: ['Home', 'Baby'],
   theme: 'light',
 };
 
-const COLOR_PALETTE = [
-  '#FF6384', '#4BC0C0', '#36A2EB', '#9966FF', '#FFCE56',
-  '#FF9F40', '#7BC8A4', '#E7E9ED', '#B57295', '#59C7EB',
-  '#F4A261', '#2A9D8F', '#E76F51', '#E9C46A', '#264653',
-  '#A855F7', '#06B6D4', '#F97316', '#84CC16',
-];
+const COLOR_PALETTE = CHART_PALETTE;
 
 function getDefaultColor(index) {
   return COLOR_PALETTE[index % COLOR_PALETTE.length];
@@ -243,7 +240,7 @@ const SETTINGS_MODAL_HTML = `
         <div class="tab-content" id="settings-tab-content">
           <!-- Categories Panel -->
           <div class="tab-pane fade show active" id="categories-panel" role="tabpanel" aria-labelledby="categories-tab">
-            <div id="settings-category-list"></div>
+            <div id="settings-category-list" class="settings-category-list"></div>
             <div class="input-group mt-3">
               <input type="text" class="form-control" id="new-category-input" placeholder="New category name">
               <button class="btn btn-outline-primary" id="add-category-btn" type="button">
@@ -261,7 +258,7 @@ const SETTINGS_MODAL_HTML = `
             </div>
             <hr>
             <h6>Per-Category Budgets (VND)</h6>
-            <div id="settings-budget-list"></div>
+            <div id="settings-budget-list" class="settings-budget-grid"></div>
           </div>
           <!-- Preferences Panel -->
           <div class="tab-pane fade" id="preferences-panel" role="tabpanel" aria-labelledby="preferences-tab">
@@ -303,28 +300,32 @@ function renderCategoryRow(cat, index, settings) {
   const color = safeColor(settings.categoryColors[cat] || getDefaultColor(index));
   const isBuiltin = BUILTIN_CATEGORIES.includes(cat);
   return `
-    <div class="d-flex align-items-center gap-2 mb-2 p-2 border rounded settings-category-row" data-category="${safeCategory}">
-      <input type="color" class="form-control form-control-color settings-cat-color" value="${color}" data-category="${safeCategory}" style="width: 48px; padding: 2px;" title="Category color">
-      <span class="flex-grow-1 settings-cat-name" data-category="${safeCategory}">${safeCategory}</span>
-      <span class="settings-cat-edit" style="display:none;">
-        <input type="text" class="form-control form-control-sm settings-cat-rename-input" data-category="${safeCategory}" value="${safeCategory}" style="width: 180px;">
-        <button class="btn btn-sm btn-outline-success settings-cat-rename-save" data-category="${safeCategory}" title="Save">
+    <div class="settings-category-row" data-category="${safeCategory}">
+      <div class="settings-category-main">
+        <input type="color" class="form-control form-control-color settings-cat-color" value="${color}" data-category="${safeCategory}" aria-label="Color for ${safeCategory}" title="Category color">
+        <span class="settings-cat-name" data-category="${safeCategory}">${safeCategory}</span>
+      </div>
+      <span class="settings-cat-edit" hidden>
+        <input type="text" class="form-control form-control-sm settings-cat-rename-input" data-category="${safeCategory}" value="${safeCategory}" aria-label="New name for ${safeCategory}">
+        <button type="button" class="btn btn-sm btn-outline-success settings-cat-rename-save" data-category="${safeCategory}" title="Save" aria-label="Save name for ${safeCategory}">
           <i class="bi bi-check-lg"></i>
         </button>
-        <button class="btn btn-sm btn-outline-secondary settings-cat-rename-cancel" data-category="${safeCategory}" title="Cancel">
+        <button type="button" class="btn btn-sm btn-outline-secondary settings-cat-rename-cancel" data-category="${safeCategory}" title="Cancel" aria-label="Cancel renaming ${safeCategory}">
           <i class="bi bi-x-lg"></i>
         </button>
       </span>
-      <div class="form-check form-switch mb-0">
-        <input class="form-check-input settings-som-cat" type="checkbox" role="switch" id="som-${index}" data-category="${safeCategory}" ${settings.startOfMonthCategories.includes(cat) ? 'checked' : ''}>
-        <label class="form-check-label small" for="som-${index}">Start of month</label>
+      <div class="settings-row-actions">
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input settings-som-cat" type="checkbox" role="switch" id="som-${index}" data-category="${safeCategory}" aria-label="Count ${safeCategory} as a start-of-month expense" ${settings.startOfMonthCategories.includes(cat) ? 'checked' : ''}>
+          <label class="form-check-label small" for="som-${index}">Start of month</label>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary settings-rename-cat" data-category="${safeCategory}" ${isBuiltin ? 'disabled' : ''} title="Rename category" aria-label="Rename ${safeCategory}">
+          <i class="bi bi-pencil"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-danger settings-remove-cat" data-category="${safeCategory}" ${isBuiltin || settings.categories.length <= 1 ? 'disabled' : ''} title="${isBuiltin ? 'Built-in category' : 'Remove category'}" aria-label="${isBuiltin ? 'Built-in category' : 'Remove ' + safeCategory}">
+          <i class="bi bi-trash"></i>
+        </button>
       </div>
-      <button class="btn btn-outline-secondary btn-sm settings-rename-cat" data-category="${safeCategory}" ${isBuiltin ? 'disabled' : ''} title="Rename category">
-        <i class="bi bi-pencil"></i>
-      </button>
-      <button class="btn btn-outline-danger btn-sm settings-remove-cat" data-category="${safeCategory}" ${isBuiltin || settings.categories.length <= 1 ? 'disabled' : ''} title="${isBuiltin ? 'Built-in category' : 'Remove category'}">
-        <i class="bi bi-trash"></i>
-      </button>
     </div>
   `;
 }
@@ -332,13 +333,13 @@ function renderCategoryRow(cat, index, settings) {
 /**
  * Render the budget row in the settings modal.
  */
-function renderBudgetRow(cat) {
+function renderBudgetRow(cat, index) {
   const settings = loadSettings();
   const budget = settings.budgets[cat] || 0;
   return `
     <div class="mb-2">
-      <label class="form-label small mb-1">${escapeHtml(cat)}</label>
-      <input type="number" class="form-control settings-budget-input" data-category="${escapeHtml(cat)}" value="${budget}" min="0" step="100000">
+      <label class="form-label small mb-1" for="budget-${index}">${escapeHtml(cat)}</label>
+      <input type="number" class="form-control settings-budget-input" id="budget-${index}" data-category="${escapeHtml(cat)}" value="${budget}" min="0" step="100000">
     </div>
   `;
 }
@@ -347,6 +348,7 @@ function renderBudgetRow(cat) {
  * Open the settings modal — populates with current data.
  */
 export function openSettingsModal() {
+  closeAppShell();
   const modalEl = document.getElementById('settings-modal');
   if (!modalEl) return;
 
@@ -361,7 +363,7 @@ export function openSettingsModal() {
   // Populate budgets tab
   const budgetList = document.getElementById('settings-budget-list');
   budgetList.innerHTML = settings.categories
-    .map((cat) => renderBudgetRow(cat))
+    .map((cat, index) => renderBudgetRow(cat, index))
     .join('');
 
   document.getElementById('settings-total-budget').value = settings.totalBudget;
@@ -464,8 +466,8 @@ export function initSettingsModal() {
     const row = renameBtn.closest('.settings-category-row');
     const nameSpan = row.querySelector('.settings-cat-name');
     const editSpan = row.querySelector('.settings-cat-edit');
-    nameSpan.style.display = 'none';
-    editSpan.style.display = 'inline';
+    nameSpan.hidden = true;
+    editSpan.hidden = false;
     const input = editSpan.querySelector('.settings-cat-rename-input');
     input.value = cat;
     input.focus();
@@ -481,8 +483,8 @@ export function initSettingsModal() {
     const newName = input.value.trim();
     if (!newName || newName === cat) {
       // Cancel if empty or same name
-      row.querySelector('.settings-cat-name').style.display = 'inline';
-      row.querySelector('.settings-cat-edit').style.display = 'none';
+      row.querySelector('.settings-cat-name').hidden = false;
+      row.querySelector('.settings-cat-edit').hidden = true;
       return;
     }
     const settings = loadSettings();
@@ -513,8 +515,8 @@ export function initSettingsModal() {
     const cancelBtn = e.target.closest('.settings-cat-rename-cancel');
     if (!cancelBtn) return;
     const row = cancelBtn.closest('.settings-category-row');
-    row.querySelector('.settings-cat-name').style.display = 'inline';
-    row.querySelector('.settings-cat-edit').style.display = 'none';
+    row.querySelector('.settings-cat-name').hidden = false;
+    row.querySelector('.settings-cat-edit').hidden = true;
   });
 
   // Allow pressing Enter in rename input to save
@@ -591,22 +593,7 @@ export function initSettingsModal() {
   themeRadios.forEach(function(radio) {
     radio.addEventListener('change', function() {
       if (this.checked) {
-        // Use toggleTheme to switch - it reads current state and toggles
-        // But we want to set a specific theme, not toggle
-        const settings = loadSettings();
-        settings.theme = this.value;
-        saveSettings(settings);
-        document.documentElement.setAttribute('data-bs-theme', this.value);
-        // Update navbar toggle icon
-        const toggleBtn = document.getElementById('theme-toggle-btn');
-        if (toggleBtn) {
-          const icon = toggleBtn.querySelector('i');
-          if (icon) {
-            icon.className = this.value === 'dark' ? 'bi bi-moon-fill' : 'bi bi-sun-fill';
-          }
-          toggleBtn.title = this.value === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-        }
-        window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: this.value } }));
+        setTheme(this.value);
       }
     });
   });
@@ -639,32 +626,46 @@ export function injectSettingsModal() {
 export function initSettings() {
   injectSettingsModal();
   initSettingsModal();
+  initAppShell();
+  initDisclosurePanels();
+  const settings = loadSettings();
+  document.documentElement.setAttribute('data-bs-theme', settings.theme === 'dark' ? 'dark' : 'light');
+  syncThemeControls();
+}
+
+/**
+ * Keep sidebar theme controls and accessible labels in sync with the active theme.
+ */
+export function syncThemeControls() {
+  const theme = loadSettings().theme === 'dark' ? 'dark' : 'light';
+  const toggleBtn = document.getElementById('theme-toggle-btn');
+  if (toggleBtn) {
+    const icon = toggleBtn.querySelector('i');
+    if (icon) icon.className = theme === 'dark' ? 'bi bi-moon-fill' : 'bi bi-sun-fill';
+    const label = theme === 'dark' ? 'Light mode' : 'Dark mode';
+    toggleBtn.title = 'Switch to ' + label.toLowerCase();
+    toggleBtn.setAttribute('aria-label', 'Switch to ' + label.toLowerCase());
+    const text = toggleBtn.querySelector('[data-theme-label]');
+    if (text) text.textContent = label;
+  }
+}
+
+export function setTheme(theme, options = {}) {
+  const nextTheme = theme === 'dark' ? 'dark' : 'light';
+  if (options.persist !== false) {
+    const settings = loadSettings();
+    settings.theme = nextTheme;
+    saveSettings(settings);
+  }
+  document.documentElement.setAttribute('data-bs-theme', nextTheme);
+  syncThemeControls();
+  window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: nextTheme } }));
 }
 
 /**
  * Toggle between light and dark theme.
- * Updates the data-bs-theme attribute on <html>, persists via saveSettings(),
- * and updates the navbar toggle icon.
  */
 export function toggleTheme() {
-  const settings = loadSettings();
-  const newTheme = settings.theme === 'dark' ? 'light' : 'dark';
-  settings.theme = newTheme;
-  saveSettings(settings);
-
-  // Update <html> attribute
-  document.documentElement.setAttribute('data-bs-theme', newTheme);
-
-  // Update toggle button icon if present
-  const toggleBtn = document.getElementById('theme-toggle-btn');
-  if (toggleBtn) {
-    const icon = toggleBtn.querySelector('i');
-    if (icon) {
-      icon.className = newTheme === 'dark' ? 'bi bi-moon-fill' : 'bi bi-sun-fill';
-    }
-    toggleBtn.title = newTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-  }
-
-  // Dispatch a custom event so other components can react
-  window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: newTheme } }));
+  const newTheme = loadSettings().theme === 'dark' ? 'light' : 'dark';
+  setTheme(newTheme);
 }

@@ -5,7 +5,11 @@ import {
   populateCategorySelect, initSettings, openSettingsModal, toggleTheme,
 } from './settings.js';
 import { applyThemeToChart } from './chartTheme.js';
+import { getChartAnimationConfig } from './chartTheme.js';
+import { enhanceChartAccessibility } from './chartA11y.js';
 import { escapeHtml, safeColor } from './escapeHtml.js';
+import { formatVnd, formatLedgerDate } from './formatters.js';
+import { SERIES_COLORS } from './palette.js';
 
 const apiUrl = '/api/expense';
 const ALLOWED_RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -524,25 +528,50 @@ export function createExpenseTrackerApp(domElements) {
         }
 
         expenseChart = new Chart(chartCanvas, {
-            type: 'pie',
+            type: 'doughnut',
             data: {
                 labels: chartLabels,
                 datasets: [{
                     label: 'Spending by Category',
                     data: chartData,
                     backgroundColor: chartColors,
+                    borderColor: '#FFFFFF',
+                    borderWidth: 2,
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                cutout: '62%',
+                animation: getChartAnimationConfig(),
                 plugins: {
-                    legend: { position: 'top' },
-                    title: { display: true, text: 'Spending Distribution' }
+                    legend: {
+                        position: 'bottom',
+                        labels: { boxWidth: 12, padding: 12, usePointStyle: true },
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function (context) {
+                                return context.label + ': ' + formatVnd(context.parsed);
+                            },
+                        },
+                    },
                 }
             }
         });
         applyThemeToChart(expenseChart);
+
+        const ranked = chartLabels
+            .map((label, index) => ({ label, value: chartData[index] }))
+            .sort((a, b) => b.value - a.value);
+        const summaryText = ranked.length > 0
+            ? 'Budgeted spending distribution: ' + ranked.map(item => item.label + ' ' + formatVnd(item.value)).join(', ') + '.'
+            : 'No budgeted spending is recorded for this month.';
+        enhanceChartAccessibility(expenseChart, chartCanvas, {
+            summary: summaryText,
+            columns: ['Category', 'Spent'],
+            rows: ranked.map(item => [item.label, formatVnd(item.value)]),
+        });
     }
     function renderBurndownChart(data) {
         const [year, month] = monthPicker.value.split('-');
@@ -596,16 +625,20 @@ export function createExpenseTrackerApp(domElements) {
                     {
                         label: 'Actual Spending',
                         data: actual,
-                        borderColor: '#36A2EB',
+                        borderColor: SERIES_COLORS.blue,
+                        borderWidth: 2.5,
                         fill: false,
+                        pointRadius: 0,
                         tension: 0
                     },
                     {
                         label: 'Expected Spending',
                         data: expected,
-                        borderColor: '#FF6384',
+                        borderColor: SERIES_COLORS.ochre,
+                        borderWidth: 2,
                         borderDash: [5, 5],
                         fill: false,
+                        pointRadius: 0,
                         tension: 0
                     }
                 ]
@@ -613,22 +646,44 @@ export function createExpenseTrackerApp(domElements) {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: getChartAnimationConfig(),
                 plugins: {
-                    legend: { position: 'top' },
-                    title: { display: true, text: 'Daily Spending Burndown' }
+                    legend: {
+                        position: 'bottom',
+                        labels: { boxWidth: 12, padding: 12, usePointStyle: true },
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function (context) {
+                                return context.dataset.label + ': ' + formatVnd(context.parsed.y);
+                            },
+                        },
+                    },
                 }
             }
         });
         applyThemeToChart(burndownChart);
+
+        const actualTotal = dailyTotals.reduce((sum, value) => sum + value, 0);
+        const burndownRows = labels.map((day, index) => [
+            'Day ' + day,
+            actual[index] === null ? '—' : formatVnd(actual[index]),
+            formatVnd(expected[index]),
+        ]);
+        enhanceChartAccessibility(burndownChart, burndownCanvas, {
+            summary: 'Actual cumulative spending is ' + formatVnd(actualTotal)
+                + ' against a daily budget of ' + formatVnd(dailyBudget)
+                + '. The solid line shows actual spending and the dashed line shows expected pace.',
+            columns: ['Day', 'Actual spending', 'Expected spending'],
+            rows: burndownRows,
+        });
     }
 
     function renderSummaries(data) {
         const summary = data.reduce((acc, expense) => {
             const category = expense.category;
             const amount = expense.amount;
-            if (!acc[category]) {
-                acc[category] = 0;
-            }
+            if (!acc[category]) acc[category] = 0;
             acc[category] += amount;
             return acc;
         }, {});
@@ -636,143 +691,128 @@ export function createExpenseTrackerApp(domElements) {
         renderChart(summary);
         renderBurndownChart(data);
 
-        // Clear existing content to reset animations
         totalSummaryDiv.innerHTML = '';
         dailySpendingSummaryDiv.innerHTML = '';
         startOfMonthSummaryDiv.innerHTML = '';
         budgetedSummaryDiv.innerHTML = '';
         otherSpendingSummaryDiv.innerHTML = '';
 
-        // Recalculate and render with animation
         setTimeout(() => {
             const totalSpent = Object.values(summary).reduce((sum, total) => sum + total, 0);
-            const totalBudget = totalBudgetFn(); const totalPercentage = totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0;
+            const totalBudget = totalBudgetFn();
+            const totalPercentage = totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0;
             const totalProgressBarColor = getProgressBarColor(totalPercentage);
+            const totalWidth = Math.max(0, Math.min(100, totalPercentage));
 
-            totalSummaryDiv.innerHTML = `
-                <div class="card text-center">
-                    <div class="card-header">Monthly Summary</div>
-                    <div class="card-body">
-                        <h5 class="card-title">Total Spent: ${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(totalSpent)}</h5>
-                        <p class="card-text">Total Budget: ${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(totalBudgetFn())}</p>
-                        <div class="progress" style="height: 25px;">
-                            <div class="progress-bar ${totalProgressBarColor}" role="progressbar" style="width: ${totalPercentage}%;" aria-valuenow="${totalPercentage}" aria-valuemin="0" aria-valuemax="100">${totalPercentage}%</div>
-                        </div>
-                    </div>
-                </div>
-            `;
+            totalSummaryDiv.innerHTML = [
+                '<div class="overview-main">',
+                '<p class="metric-label">Total spent</p>',
+                '<div class="hero-figure">', formatVnd(totalSpent), '</div>',
+                '<p class="overview-note">Monthly budget <strong>', formatVnd(totalBudget), '</strong></p>',
+                '<div class="budget-meter">',
+                '<div class="budget-meter-head"><span>Budget used</span><strong>', String(totalPercentage), '%</strong></div>',
+                '<div class="progress" style="height: 12px;">',
+                '<div class="progress-bar ', totalProgressBarColor, '" role="progressbar" style="width: ', String(totalWidth), '%;" aria-label="Monthly budget used" aria-valuenow="', String(totalWidth), '" aria-valuemin="0" aria-valuemax="100">', String(totalPercentage), '%</div>',
+                '</div></div></div>',
+            ].join('');
 
             const dailySpendingCategories = categoryOrderFn().filter(category => (monthlyBudgetFn()[category] || 0) > 0 && !startOfMonthCategoriesFn().includes(category));
             const dailySpent = dailySpendingCategories.reduce((sum, category) => sum + (summary[category] || 0), 0);
             const dailyBudget = dailySpendingCategories.reduce((sum, category) => sum + (monthlyBudgetFn()[category] || 0), 0);
             const dailyPercentage = dailyBudget > 0 ? Math.round((dailySpent / dailyBudget) * 100) : 0;
             const dailyProgressBarColor = getProgressBarColor(dailyPercentage);
+            const dailyWidth = Math.max(0, Math.min(100, dailyPercentage));
 
-            dailySpendingSummaryDiv.innerHTML = `
-                <div class="card text-center">
-                    <div class="card-header">
-                        Daily Spending Summary
-                        <i class="bi bi-question-circle-fill" data-bs-toggle="tooltip" data-bs-placement="top" title="Excludes start-of-month and unbudgeted categories."></i>
-                    </div>
-                    <div class="card-body">
-                        <h5 class="card-title">Total Spent: ${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(dailySpent)}</h5>
-                        <p class="card-text">Total Budget: ${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(dailyBudget)}</p>
-                        <div class="progress" style="height: 20px;">
-                            <div class="progress-bar ${dailyProgressBarColor}" role="progressbar" style="width: ${dailyPercentage}%;" aria-valuenow="${dailyPercentage}" aria-valuemin="0" aria-valuemax="100">${dailyPercentage}%</div>
-                        </div>
-                    </div>
-                </div>
-            `;
+            dailySpendingSummaryDiv.innerHTML = [
+                '<div class="overview-main">',
+                '<p class="metric-label">Daily spending</p>',
+                '<div class="metric-value" style="font-size: 1.5rem;">', formatVnd(dailySpent), '</div>',
+                '<p class="overview-note">Daily budget <strong>', formatVnd(dailyBudget), '</strong></p>',
+                '<div class="budget-meter">',
+                '<div class="budget-meter-head"><span>Used</span><strong>', String(dailyPercentage), '%</strong></div>',
+                '<div class="progress" style="height: 10px;">',
+                '<div class="progress-bar ', dailyProgressBarColor, '" role="progressbar" style="width: ', String(dailyWidth), '%;" aria-label="Daily budget used" aria-valuenow="', String(dailyWidth), '" aria-valuemin="0" aria-valuemax="100">', String(dailyPercentage), '%</div>',
+                '</div>',
+                '<p class="overview-note">Excludes start-of-month and unbudgeted categories.</p>',
+                '</div></div>',
+            ].join('');
 
-            let startOfMonthHtml = '<h5>Start-of-month Spending</h5><div class="row">';
+            let startOfMonthHtml = '<div class="budget-list">';
             startOfMonthCategoriesFn().forEach(category => {
                 const budget = monthlyBudgetFn()[category] || 0;
                 const total = summary[category] || 0;
                 const percentage = budget > 0 ? Math.round((total / budget) * 100) : 0;
                 const progressBarColor = getProgressBarColor(percentage);
-                startOfMonthHtml += `
-                    <div class="col-md-4 col-sm-6 mb-3">
-                        <div class="card">
-                            <div class="card-body">
-                                <h6 class="card-title text-center">${escapeHtml(category)}</h6>
-                                <p class="card-text fs-5 text-center">${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(total)}</p>
-                                <p class="card-text small text-center text-muted">Budget: ${new Intl.NumberFormat('vi-VN').format(budget)} ₫</p>
-                                <div class="progress" style="height: 20px;">
-                                    <div class="progress-bar ${progressBarColor}" role="progressbar" style="width: ${percentage}%;" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100">${percentage}%</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                `;
+                const width = Math.max(0, Math.min(100, percentage));
+                startOfMonthHtml += [
+                    '<article class="budget-row">',
+                    '<div class="budget-row-head"><span>', escapeHtml(category), '</span><strong>', formatVnd(total), '</strong></div>',
+                    '<div class="budget-row-meta"><span>Budget ', formatVnd(budget), '</span><span>', String(percentage), '%</span></div>',
+                    '<div class="progress" style="height: 8px;">',
+                    '<div class="progress-bar ', progressBarColor, '" role="progressbar" style="width: ', String(width), '%;" aria-label="', escapeHtml(category), ' budget used" aria-valuenow="', String(width), '" aria-valuemin="0" aria-valuemax="100">', String(percentage), '%</div>',
+                    '</div></article>',
+                ].join('');
             });
             startOfMonthHtml += '</div>';
             startOfMonthSummaryDiv.innerHTML = startOfMonthHtml;
 
-            let budgetedHtml = '<h5>Budgeted Categories</h5><div class="row">';
+            let budgetedHtml = '<div class="budget-list">';
             Object.entries(monthlyBudgetFn()).filter(([category, budget]) => budget > 0 && !startOfMonthCategoriesFn().includes(category)).forEach(([category, budget]) => {
                 const total = summary[category] || 0;
                 const percentage = Math.round((total / budget) * 100);
                 const progressBarColor = getProgressBarColor(percentage);
-                budgetedHtml += `
-                    <div class="col-md-4 col-sm-6 mb-3">
-                        <div class="card">
-                            <div class="card-body">
-                                <h6 class="card-title text-center">${escapeHtml(category)}</h6>
-                                <p class="card-text fs-5 text-center">${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(total)}</p>
-                                <p class="card-text small text-center text-muted">Budget: ${new Intl.NumberFormat('vi-VN').format(budget)} ₫</p>
-                                <div class="progress" style="height: 20px;">
-                                    <div class="progress-bar ${progressBarColor}" role="progressbar" style="width: ${percentage}%;" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100">${percentage}%</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                `;
+                const width = Math.max(0, Math.min(100, percentage));
+                budgetedHtml += [
+                    '<article class="budget-row">',
+                    '<div class="budget-row-head"><span>', escapeHtml(category), '</span><strong>', formatVnd(total), '</strong></div>',
+                    '<div class="budget-row-meta"><span>Budget ', formatVnd(budget), '</span><span>', String(percentage), '%</span></div>',
+                    '<div class="progress" style="height: 8px;">',
+                    '<div class="progress-bar ', progressBarColor, '" role="progressbar" style="width: ', String(width), '%;" aria-label="', escapeHtml(category), ' budget used" aria-valuenow="', String(width), '" aria-valuemin="0" aria-valuemax="100">', String(percentage), '%</div>',
+                    '</div></article>',
+                ].join('');
             });
             budgetedHtml += '</div>';
             budgetedSummaryDiv.innerHTML = budgetedHtml;
 
             const otherSpending = Object.entries(summary).filter(([category]) => {
-            const budget = monthlyBudgetFn()[category];
-            return (budget === undefined || budget === 0) && !startOfMonthCategoriesFn().includes(category);
-          });
-            let otherSpendingHtml = '<h5>Other Spending</h5><div class="row">';
+                const budget = monthlyBudgetFn()[category];
+                return (budget === undefined || budget === 0) && !startOfMonthCategoriesFn().includes(category);
+            });
+            let otherSpendingHtml = '<div class="other-spending-list">';
             if (otherSpending.length > 0) {
                 otherSpending.sort(([, a], [, b]) => b - a).forEach(([category, total]) => {
-                    otherSpendingHtml += `
-                        <div class="col-md-4 col-sm-6 mb-3">
-                            <div class="card">
-                                <div class="card-body text-center">
-                                    <h6 class="card-title">${escapeHtml(category)}</h6>
-                                    <p class="card-text fs-5">${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(total)}</p>
-                                </div>
-                            </div>
-                        </div>
-                    `;
+                    otherSpendingHtml += [
+                        '<div class="other-spending-row"><span>', escapeHtml(category), '</span><strong>', formatVnd(total), '</strong></div>',
+                    ].join('');
                 });
             } else {
-                otherSpendingHtml += '<p>No other spending this month.</p>';
+                otherSpendingHtml += '<p class="section-note">No other spending this month.</p>';
             }
             otherSpendingHtml += '</div>';
             otherSpendingSummaryDiv.innerHTML = otherSpendingHtml;
-
-            // Initialize tooltips after rendering
-            const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]');
-            [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl));
-        }, 10); // A small delay to allow the browser to render the cleared state first
+        }, 10);
     }
 
+
     function renderExpenses(data) {
-        expenseList.innerHTML = "";
-        const cardList = document.getElementById("expense-card-list");
-        if (cardList) cardList.innerHTML = "";
+        expenseList.innerHTML = '';
+        const cardList = document.getElementById('expense-card-list');
+        if (cardList) cardList.innerHTML = '';
+
+        const ledgerCount = document.getElementById('expense-ledger-count');
+        if (ledgerCount) {
+            ledgerCount.textContent = data.length === 0
+                ? 'No expenses in this view'
+                : data.length + (data.length === 1 ? ' expense' : ' expenses') + ' in this view';
+        }
+        const emptyState = document.getElementById('expense-empty-state');
+        if (emptyState) emptyState.hidden = data.length !== 0;
 
         data.sort((a, b) => new Date(b.date) - new Date(a.date));
 
         const groupedExpenses = data.reduce((acc, expense) => {
-            const date = expense.date;
-            if (!acc[date]) {
-                acc[date] = [];
-            }
+            const date = String(expense.date || '').slice(0, 10);
+            if (!acc[date]) acc[date] = [];
             acc[date].push(expense);
             return acc;
         }, {});
@@ -780,64 +820,64 @@ export function createExpenseTrackerApp(domElements) {
         const categoryColors = getCategoryColors();
 
         for (const date in groupedExpenses) {
-            const separatorRow = document.createElement("tr");
-            separatorRow.className = "date-separator";
-            separatorRow.style.position = "sticky";
-            separatorRow.style.top = "0";
-            separatorRow.textContent = date;
+            const separatorRow = document.createElement('tr');
+            separatorRow.className = 'date-separator';
+            separatorRow.style.position = 'sticky';
+            separatorRow.style.top = '0';
             const separatorCell = document.createElement('td');
             separatorCell.colSpan = 4;
-            separatorCell.textContent = date;
+            separatorCell.textContent = formatLedgerDate(date);
             separatorRow.replaceChildren(separatorCell);
             expenseList.appendChild(separatorRow);
 
             groupedExpenses[date].forEach((expense) => {
-                const color = safeColor(categoryColors[expense.category] || "#808080");
+                const color = safeColor(categoryColors[expense.category] || '#808080');
                 const hasReceiptImage = Boolean(expense.receiptImageId);
                 const receiptImageTitle = hasReceiptImage
                     ? 'View receipt image'
                     : 'No receipt image for this manually entered expense';
-                const row = document.createElement("tr");
-                row.className = "expense-row";
-                row.innerHTML = `
-                    <td class="text-end fw-bold amount-cell" style="font-size:1.1em;font-variant-numeric:tabular-nums">${new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(expense.amount)}</td>
-                    <td>${escapeHtml(expense.description)}</td>
-                    <td><span class="category-dot" style="background-color:${color}"></span>${escapeHtml(expense.category)}</td>
-                    <td class="actions-cell">
-                        <button class="btn btn-outline-info btn-sm me-1 receipt-image-btn" data-id="${expense.rowid}" title="${receiptImageTitle}" aria-label="${receiptImageTitle}" ${hasReceiptImage ? '' : 'disabled'}><i class="bi bi-image"></i></button>
-                        <button class="btn btn-outline-secondary btn-sm me-1" data-id="${expense.rowid}" title="Edit expense" aria-label="Edit expense"><i class="bi bi-pencil"></i></button>
-                        <button class="btn btn-outline-danger btn-sm" data-id="${expense.rowid}" title="Delete expense" aria-label="Delete expense"><i class="bi bi-trash3"></i></button>
-                    </td>
-                `;
+                const amountText = formatVnd(expense.amount);
+                const displayDate = formatLedgerDate(expense.date);
+
+                const row = document.createElement('tr');
+                row.className = 'expense-row';
+                row.innerHTML = [
+                    '<td class="text-end fw-bold amount-cell" style="font-size:1.1em;font-variant-numeric:tabular-nums">', amountText, '</td>',
+                    '<td>', escapeHtml(expense.description), '</td>',
+                    '<td><span class="category-label"><span class="category-dot" style="background-color:', color, '"></span>', escapeHtml(expense.category), '</span></td>',
+                    '<td class="actions-cell text-end">',
+                    '<button type="button" class="btn btn-outline-info btn-sm receipt-image-btn" data-id="', String(expense.rowid), '" title="', receiptImageTitle, '" aria-label="', receiptImageTitle, '" ', hasReceiptImage ? '' : 'disabled', '><i class="bi bi-image" aria-hidden="true"></i></button>',
+                    '<button type="button" class="btn btn-outline-secondary btn-sm" data-id="', String(expense.rowid), '" title="Edit expense" aria-label="Edit expense"><i class="bi bi-pencil" aria-hidden="true"></i></button>',
+                    '<button type="button" class="btn btn-outline-danger btn-sm" data-id="', String(expense.rowid), '" title="Delete expense" aria-label="Delete expense"><i class="bi bi-trash3" aria-hidden="true"></i></button>',
+                    '</td>',
+                ].join('');
                 expenseList.appendChild(row);
 
                 if (cardList) {
-                    const card = document.createElement("div");
-                    card.className = "expense-card";
+                    const card = document.createElement('div');
+                    card.className = 'expense-card';
                     card.dataset.id = expense.rowid;
-                    card.innerHTML = `
-                        <div class="card-row-1">
-                            <div class="card-category">
-                                <span class="category-dot" style="background-color:${color}"></span>
-                                <span class="card-category-name">${escapeHtml(expense.category)}</span>
-                            </div>
-                            <div class="card-amount fw-bold">${new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(expense.amount)}</div>
-                        </div>
-                        <div class="card-row-2">
-                            <div class="card-description text-muted">${escapeHtml(expense.description)}</div>
-                            <div class="card-date small">${escapeHtml(expense.date)}</div>
-                        </div>
-                        <div class="card-row-3 text-end">
-                            <button class="btn btn-outline-info btn-sm me-1 receipt-image-btn" data-id="${expense.rowid}" title="${receiptImageTitle}" aria-label="${receiptImageTitle}" ${hasReceiptImage ? '' : 'disabled'}><i class="bi bi-image"></i></button>
-                            <button class="btn btn-outline-secondary btn-sm me-1" data-id="${expense.rowid}" title="Edit expense" aria-label="Edit expense"><i class="bi bi-pencil"></i></button>
-                            <button class="btn btn-outline-danger btn-sm" data-id="${expense.rowid}" title="Delete expense" aria-label="Delete expense"><i class="bi bi-trash3"></i></button>
-                        </div>
-                    `;
+                    card.innerHTML = [
+                        '<div class="card-row-1">',
+                        '<div class="card-category"><span class="category-dot" style="background-color:', color, '"></span><span class="card-category-name">', escapeHtml(expense.category), '</span></div>',
+                        '<div class="card-amount fw-bold">', amountText, '</div>',
+                        '</div>',
+                        '<div class="card-row-2">',
+                        '<div class="card-description text-muted">', escapeHtml(expense.description), '</div>',
+                        '<div class="card-date small">', escapeHtml(displayDate), '</div>',
+                        '</div>',
+                        '<div class="card-row-3 text-end">',
+                        '<button type="button" class="btn btn-outline-info btn-sm receipt-image-btn" data-id="', String(expense.rowid), '" title="', receiptImageTitle, '" aria-label="', receiptImageTitle, '" ', hasReceiptImage ? '' : 'disabled', '><i class="bi bi-image" aria-hidden="true"></i></button>',
+                        '<button type="button" class="btn btn-outline-secondary btn-sm" data-id="', String(expense.rowid), '" title="Edit expense" aria-label="Edit expense"><i class="bi bi-pencil" aria-hidden="true"></i></button>',
+                        '<button type="button" class="btn btn-outline-danger btn-sm" data-id="', String(expense.rowid), '" title="Delete expense" aria-label="Delete expense"><i class="bi bi-trash3" aria-hidden="true"></i></button>',
+                        '</div>',
+                    ].join('');
                     cardList.appendChild(card);
                 }
             });
         }
     }
+
 
     function showReceiptImage(expenseId) {
         const expense = allExpensesForMonth.find(item => String(item.rowid) === String(expenseId));
@@ -1156,13 +1196,6 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('settings-btn').addEventListener('click', openSettingsModal);
     document.getElementById('theme-toggle-btn')?.addEventListener('click', toggleTheme);
 
-    // Set initial theme icon
-    const initialSettings = Object.assign({ theme: 'light' }, JSON.parse(localStorage.getItem('expense_tracker_settings') || '{}'));
-    const initIcon = document.querySelector('#theme-toggle-btn i');
-    if (initIcon) {
-      initIcon.className = initialSettings.theme === 'dark' ? 'bi bi-moon-fill' : 'bi bi-sun-fill';
-    }
-
     // Populate category dropdowns from settings
     populateCategorySelect(document.getElementById('category'), { placeholder: 'Select a category' });
     populateCategorySelect(document.getElementById('modify-category'));
@@ -1210,12 +1243,26 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     const app = createExpenseTrackerApp(domElements);
 
+    function settingsFingerprint() {
+        return JSON.stringify({
+            categories: getCategories(),
+            colors: getCategoryColors(),
+            budgets: getBudgets(),
+            totalBudget: getTotalBudget(),
+            startOfMonth: getStartOfMonthCategories(),
+        });
+    }
+
+    let previousSettings = settingsFingerprint();
+
     // Re-populate category dropdowns when settings change
     window.addEventListener('settings-changed', () => {
+        const nextSettings = settingsFingerprint();
+        if (nextSettings === previousSettings) return;
+        previousSettings = nextSettings;
         populateCategorySelect(document.getElementById('category'), { placeholder: 'Select a category' });
         populateCategorySelect(document.getElementById('modify-category'));
         populateCategorySelect(document.getElementById('category-filter'), { includeAll: true });
-    populateCategorySelect(document.getElementById('category-filter'), { includeAll: true });
         app.fetchExpensesForMonth();
     });
 });

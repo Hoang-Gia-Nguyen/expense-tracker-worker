@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { createExpenseTrackerApp } from './scripts.js'; // New import
+import { formatLedgerDate } from './formatters.js';
 
 /** ---------- Helpers ---------- */
 function buildHTML() {
@@ -288,8 +289,8 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
     const rows = getAllRows(document);
     const sepRows = rows.filter(r => r.classList.contains('date-separator'));
     expect(sepRows.length).toBe(2);
-    expect(textContent(sepRows[0])).toContain('2025-08-09'); // newest date first
-    expect(textContent(sepRows[1])).toContain('2025-08-08');
+    expect(textContent(sepRows[0])).toContain('9 Aug 2025'); // newest date first
+    expect(textContent(sepRows[1])).toContain('8 Aug 2025');
 
     // Buttons present with data-ids
     const deletes = document.querySelectorAll('#expense-list .btn-outline-danger');
@@ -341,7 +342,7 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
     expect(chartFactory).toHaveBeenCalledTimes(2);
     const pieArgs = chartFactory.mock.calls[0];
     expect(pieArgs[1]).toMatchObject({
-      type: 'pie',
+      type: 'doughnut',
       data: {
         labels: ['Food', 'Transportation', 'Entertainment'],
       },
@@ -990,8 +991,8 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
       expect(row.style.top).toBe('0px');
     });
 
-    expect(sepRows[0].textContent).toContain('2025-08-09');
-    expect(sepRows[1].textContent).toContain('2025-08-08');
+    expect(sepRows[0].textContent).toContain('9 Aug 2025');
+    expect(sepRows[1].textContent).toContain('8 Aug 2025');
 
     cleanup();
   });
@@ -1055,7 +1056,7 @@ describe('scripts.js (Vitest + jsdom, high coverage)', () => {
       const dateEl = row2.querySelector('.card-date');
       expect(dateEl).toBeTruthy();
       expect(dateEl.classList.contains('small')).toBe(true);
-      expect(dateEl.textContent.trim()).toBe(SAMPLE_EXPENSES[index].date);
+      expect(dateEl.textContent.trim()).toBe(formatLedgerDate(SAMPLE_EXPENSES[index].date));
 
       // Row 3: Edit and Delete buttons right-aligned
       const row3 = card.querySelector('.card-row-3');

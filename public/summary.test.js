@@ -22,6 +22,8 @@ function buildHTML() {
     <canvas id="ytd-monthly-chart"></canvas>
     <canvas id="ytd-category-chart"></canvas>
   </div>
+  <details id="summary-details-panel"></details>
+  <div id="comparison-empty" hidden></div>
   `;
 }
 
@@ -155,6 +157,8 @@ describe('summary.js', () => {
       ytdSection: document.getElementById('ytd-section'),
       ytdMonthlyCanvas: document.getElementById('ytd-monthly-chart'),
       ytdCategoryCanvas: document.getElementById('ytd-category-chart'),
+      detailsPanel: document.getElementById('summary-details-panel'),
+      comparisonEmpty: document.getElementById('comparison-empty'),
     };
 
     const app = createSummaryApp(domElements);
@@ -185,8 +189,8 @@ describe('summary.js', () => {
     // Comparison endpoint called
     expect(allUrls.some(u => u.includes('/api/summary/comparison'))).toBe(true);
 
-    // YTD endpoint called
-    expect(allUrls.some(u => u.includes('/api/summary/ytd'))).toBe(true);
+    // Secondary detail endpoints load lazily when the details panel opens.
+    expect(allUrls.some(u => u.includes('/api/summary/ytd'))).toBe(false);
 
     // Category table should be visible
     expect(domElements.categoryTableSection.classList.contains('d-none')).toBe(false);
@@ -194,8 +198,20 @@ describe('summary.js', () => {
     // Top transactions should be visible
     expect(domElements.topTransactionsSection.classList.contains('d-none')).toBe(false);
 
-    // Chart instances created (doughnut + total line + 4 category lines + comparison bar + 2 ytd = 9+)
-    expect(chartFactory.mock.calls.length).toBeGreaterThanOrEqual(8);
+    // Initial charts are doughnut, six-month line, and comparison bar.
+    expect(chartFactory.mock.calls.length).toBe(3);
+    expect(domElements.doughnutCanvas.getAttribute('role')).toBe('img');
+    expect(domElements.doughnutCanvas.getAttribute('tabindex')).toBe('0');
+    expect(domElements.doughnutCanvas.getAttribute('aria-label')).toContain('Home');
+
+    // Opening full detail creates category histories and year-to-date charts.
+    domElements.detailsPanel.open = true;
+    domElements.detailsPanel.dispatchEvent(new dom.window.Event('toggle'));
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.some(call => call[0].includes('/api/summary/ytd'))).toBe(true);
+      expect(chartFactory.mock.calls.length).toBeGreaterThanOrEqual(9);
+      expect(domElements.ytdSection.classList.contains('d-none')).toBe(false);
+    });
   });
 
   it('re-fetches when month picker changes', async () => {
@@ -225,6 +241,8 @@ describe('summary.js', () => {
       ytdSection: document.getElementById('ytd-section'),
       ytdMonthlyCanvas: document.getElementById('ytd-monthly-chart'),
       ytdCategoryCanvas: document.getElementById('ytd-category-chart'),
+      detailsPanel: document.getElementById('summary-details-panel'),
+      comparisonEmpty: document.getElementById('comparison-empty'),
     };
 
     const app = createSummaryApp(domElements);

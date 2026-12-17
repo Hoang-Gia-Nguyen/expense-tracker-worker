@@ -1,203 +1,224 @@
 <!DOCTYPE html>
-<html lang="en">
-<script>
-  (function() {
-    try {
-      var s = JSON.parse(localStorage.getItem('expense_tracker_settings'));
-      if (s && s.theme) {
-        document.documentElement.setAttribute('data-bs-theme', s.theme);
-        var toggleBtn = document.getElementById('theme-toggle-btn');
-        if (toggleBtn) {
-          var icon = toggleBtn.querySelector('i');
-          if (icon) {
-            icon.className = s.theme === 'dark' ? 'bi bi-moon-fill' : 'bi bi-sun-fill';
-          }
-          toggleBtn.title = s.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-        }
-      }
-    } catch(e) {}
-  })();
-</script>
+<html lang="en" data-bs-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Investments - Expense Tracker</title>
+  <script>
+    (function () {
+      try {
+        var settings = JSON.parse(localStorage.getItem('expense_tracker_settings'));
+        if (settings && settings.theme) {
+          document.documentElement.setAttribute('data-bs-theme', settings.theme);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/styles.css">
   <link rel="icon" type="image/png" href="/favico.png">
-  <style>
-    .live-price-spinner { animation: spin 1s linear infinite; }
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  </style>
 </head>
 <body>
-  <nav class="navbar navbar-expand-lg bg-body-tertiary">
-    <div class="container">
-      <a class="navbar-brand" href="#">Expense Tracker</a>
-      <div class="navbar-nav">
-        <a class="nav-link" href="/expense">Expense</a>
-        <a class="nav-link" href="/summary">Summary</a>
-        <a class="nav-link" href="/insights">Insights</a>
-        <a class="nav-link active" aria-current="page" href="/investments">Investments</a>
-        <a class="nav-link" href="/big-expenses">Big Expenses</a>
-      </div>
-      <div class="navbar-nav ms-auto">
-        <button class="btn btn-outline-secondary btn-sm" id="theme-toggle-btn" title="Switch to dark theme">
-          <i class="bi bi-sun-fill"></i>
-        </button>
-        <button class="btn btn-outline-secondary btn-sm" id="settings-btn" title="Settings">
-          <i class="bi bi-gear-fill"></i>
-        </button>
-      </div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="mobile-topbar">
+    <a class="mobile-brand" href="/expense/" aria-label="Expense Tracker home">
+      <span class="brand-mark" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
+      <span>Expense Tracker</span>
+    </a>
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="app-sidebar" aria-expanded="false" aria-label="Open navigation">
+      <i class="bi bi-list" aria-hidden="true"></i>
+    </button>
+  </header>
+  <div class="nav-backdrop" id="nav-backdrop" data-nav-close hidden></div>
+
+  <nav class="app-sidebar" id="app-sidebar" aria-label="Primary navigation">
+    <div class="sidebar-head">
+      <a class="app-brand" href="/expense/">
+        <span class="brand-mark" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
+        <span>Expense Tracker</span>
+      </a>
+      <button type="button" class="sidebar-close" data-nav-close aria-label="Close navigation">
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="sidebar-nav">
+      <a class="nav-link" href="/expense"><i class="bi bi-receipt-cutoff" aria-hidden="true"></i><span>Expenses</span></a>
+      <a class="nav-link" href="/summary"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Summary</span></a>
+      <a class="nav-link" href="/insights"><i class="bi bi-lightbulb" aria-hidden="true"></i><span>Insights</span></a>
+      <a class="nav-link active" aria-current="page" href="/investments"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span>Investments</span></a>
+      <a class="nav-link" href="/big-expenses"><i class="bi bi-house-gear" aria-hidden="true"></i><span>Big Expenses</span></a>
+    </div>
+    <div class="sidebar-footer">
+      <button type="button" class="sidebar-control" id="theme-toggle-btn" title="Switch to dark theme" aria-label="Switch to dark mode">
+        <i class="bi bi-sun-fill" aria-hidden="true"></i>
+        <span data-theme-label>Dark mode</span>
+      </button>
+      <button type="button" class="sidebar-control" id="settings-btn" title="Settings" aria-label="Open settings">
+        <i class="bi bi-gear-fill" aria-hidden="true"></i>
+        <span>Settings</span>
+      </button>
     </div>
   </nav>
 
-  <div class="container mt-5">
-    <h1 class="mb-2 text-center">Investment Portfolio</h1>
-    <p class="text-muted text-center mb-4">Track buy/sell transactions across any asset — gold, stocks, crypto, etc.</p>
+  <main class="app-main" id="main-content" tabindex="-1">
+    <div class="page-container">
+      <header class="page-header">
+        <div class="page-title-group">
+          <h1>Investments</h1>
+          <p class="page-lede">Track buy and sell transactions across gold, funds, and other assets.</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-primary" id="investment-entry-toggle" data-panel-toggle="investment-entry-panel" aria-controls="investment-entry-panel" aria-expanded="false">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>Add transaction
+          </button>
+        </div>
+      </header>
 
-    <!-- Error / Loading -->
-    <div id="loading-spinner" class="text-center mb-4 d-none">
-      <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div>
-    </div>
-    <div id="error-message" class="alert alert-danger d-none" role="alert"></div>
-
-    <!-- Portfolio Summary -->
-    <div id="summary-section" class="d-none">
-      <div class="row g-3 mb-4" id="product-cards"></div>
-      <div class="row g-3 mb-4">
-        <div class="col-6 col-md-3">
-          <div class="card text-center h-100">
-            <div class="card-body">
-              <div class="text-muted small">Total Invested</div>
-              <div class="h5 mb-0" id="total-invested">0</div>
-            </div>
-          </div>
-        </div>
-        <div class="col-6 col-md-3">
-          <div class="card text-center h-100">
-            <div class="card-body">
-              <div class="text-muted small">Recovered (Sales)</div>
-              <div class="h5 mb-0" id="total-recovered">0</div>
-            </div>
-          </div>
-        </div>
-        <div class="col-6 col-md-3">
-          <div class="card text-center h-100">
-            <div class="card-body">
-              <div class="text-muted small">Net Invested</div>
-              <div class="h5 mb-0" id="net-invested">0</div>
-            </div>
-          </div>
-        </div>
-        <div class="col-6 col-md-3">
-          <div class="card text-center h-100">
-            <div class="card-body">
-              <div class="text-muted small">Live PNJ Gold Price</div>
-              <div class="h6 mb-0">
-                <span id="live-price-display" class="text-muted">—</span>
-                <button class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" id="fetch-live-price-btn" title="Refresh live price">
-                  <i class="bi bi-arrow-repeat"></i>
-                </button>
-              </div>
-              <div class="text-muted small" id="live-price-time"></div>
-            </div>
-          </div>
+      <div id="loading-spinner" class="text-center my-4 d-none">
+        <div class="spinner-border text-primary" role="status">
+          <span class="visually-hidden">Loading investments...</span>
         </div>
       </div>
-    </div>
+      <div id="error-message" class="alert alert-danger d-none" role="alert"></div>
 
-    <!-- Add Transaction Form -->
-    <div class="card mb-4">
-      <div class="card-body">
-        <h5 class="card-title">Add Transaction</h5>
+      <section class="entry-panel" id="investment-entry-panel" hidden aria-labelledby="investment-entry-title">
+        <div class="entry-panel-head">
+          <div>
+            <h2 id="investment-entry-title">Add transaction</h2>
+            <p>Enter a purchase or sale. Total value calculates automatically.</p>
+          </div>
+          <button type="button" class="entry-close" data-panel-close aria-label="Close investment entry">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
+        </div>
         <form id="investment-form">
-          <div class="row">
-            <div class="col-md-2 mb-3">
+          <div class="row g-3">
+            <div class="col-md-4 col-lg-3">
               <label for="date" class="form-label">Date</label>
-              <input type="date" class="form-control" id="date" required>
+              <input type="date" class="form-control" id="date" data-panel-focus required>
             </div>
-            <div class="col-md-2 mb-3">
+            <div class="col-md-2 col-lg-2">
               <label for="type" class="form-label">Type</label>
               <select class="form-select" id="type" required>
-                <option value="BUY">BUY</option>
-                <option value="SELL">SELL</option>
+                <option value="BUY">Buy</option>
+                <option value="SELL">Sell</option>
               </select>
             </div>
-            <div class="col-md-2 mb-3">
+            <div class="col-md-6 col-lg-7">
               <label for="product-name" class="form-label">Product</label>
-              <input type="text" class="form-control" id="product-name" value="PNJ Gold" required>
+              <input type="text" class="form-control" id="product-name" value="PNJ Gold" autocomplete="off" required>
             </div>
-            <div class="col-md-1 mb-3">
-              <label for="quantity" class="form-label">Qty</label>
-              <input type="text" inputmode="decimal" class="form-control" id="quantity" placeholder="0" required>
+            <div class="col-sm-4 col-lg-3">
+              <label for="quantity" class="form-label">Quantity</label>
+              <input type="text" inputmode="decimal" class="form-control" id="quantity" placeholder="0" autocomplete="off" required>
             </div>
-            <div class="col-md-1 mb-3">
+            <div class="col-sm-4 col-lg-3">
               <label for="unit" class="form-label">Unit</label>
-              <input type="text" class="form-control" id="unit" value="chỉ" required>
+              <input type="text" class="form-control" id="unit" value="chỉ" autocomplete="off" required>
             </div>
-            <div class="col-md-2 mb-3">
-              <label for="unit-price" class="form-label">Unit Price (₫)</label>
-              <input type="text" inputmode="decimal" class="form-control" id="unit-price" placeholder="0" required>
+            <div class="col-sm-4 col-lg-3">
+              <label for="unit-price" class="form-label">Unit price (₫)</label>
+              <input type="text" inputmode="decimal" class="form-control" id="unit-price" placeholder="0" autocomplete="off" required>
             </div>
-            <div class="col-md-2 mb-3">
-              <label for="total-value" class="form-label">Total Value</label>
+            <div class="col-lg-3">
+              <label for="total-value" class="form-label">Total value</label>
               <input type="text" class="form-control" id="total-value" readonly>
             </div>
-          </div>
-          <div class="row">
-            <div class="col-md-8 mb-3">
+            <div class="col-lg-9">
               <label for="notes" class="form-label">Notes (optional)</label>
-              <input type="text" class="form-control" id="notes" placeholder="e.g. bought at PNJ HCM">
+              <input type="text" class="form-control" id="notes" placeholder="e.g. Bought at PNJ HCM" autocomplete="off">
             </div>
-            <div class="col-md-4 mb-3 d-flex align-items-end">
-              <button type="submit" class="btn btn-primary w-100">Add Transaction</button>
+            <div class="col-lg-3 d-flex align-items-end">
+              <button type="submit" class="btn btn-primary w-100">Add transaction</button>
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      </section>
 
-    <!-- Transaction History -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
-      <h2>Transaction History</h2>
-    </div>
+      <section id="summary-section" class="portfolio-overview-shell d-none" aria-label="Portfolio summary">
+        <div class="overview-panel portfolio-panel">
+          <div class="overview-main">
+            <p class="metric-label">Net invested</p>
+            <div class="hero-figure" id="net-invested">0</div>
+            <p class="overview-note">Total purchases minus sale proceeds.</p>
+          </div>
+          <div class="portfolio-secondary">
+            <div class="portfolio-metric-row">
+              <span>Total invested</span>
+              <strong id="total-invested">0</strong>
+            </div>
+            <div class="portfolio-metric-row">
+              <span>Recovered from sales</span>
+              <strong id="total-recovered">0</strong>
+            </div>
+            <div class="live-price-block">
+              <span class="metric-label">Live PNJ gold price</span>
+              <div class="live-price-line">
+                <span id="live-price-display" class="text-muted">Unavailable</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary btn-icon" id="fetch-live-price-btn" title="Refresh live gold price" aria-label="Refresh live gold price">
+                  <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                </button>
+              </div>
+              <span id="live-price-time"></span>
+            </div>
+          </div>
+        </div>
+        <div id="product-cards" class="product-holdings"></div>
+      </section>
 
-    <div id="empty-state" class="text-center text-muted my-5 d-none">
-      <i class="bi bi-inbox" style="font-size: 3rem;"></i>
-      <p class="mt-2">No transactions yet. Add one above.</p>
-    </div>
+      <section class="ledger-panel" aria-labelledby="investment-history-title">
+        <div class="section-head">
+          <div>
+            <h2 id="investment-history-title">Transaction history</h2>
+            <p class="section-note" id="transaction-count">Loading transactions...</p>
+          </div>
+        </div>
 
-    <div class="table-responsive">
-      <table class="table table-hover">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Type</th>
-            <th>Product</th>
-            <th class="text-end">Qty</th>
-            <th>Unit</th>
-            <th class="text-end">Unit Price</th>
-            <th class="text-end">Total Value</th>
-            <th>Notes</th>
-            <th class="text-center">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="transaction-list"></tbody>
-      </table>
+        <div id="empty-state" class="empty-state d-none">
+          <i class="bi bi-graph-up" aria-hidden="true"></i>
+          <p>No transactions yet. Add one to start building the portfolio view.</p>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-hover ledger-table responsive-ledger">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Type</th>
+                <th>Product</th>
+                <th class="text-end">Qty</th>
+                <th>Unit</th>
+                <th class="text-end">Unit price</th>
+                <th class="text-end">Total value</th>
+                <th>Notes</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="transaction-list"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
-  </div>
+  </main>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script type="module" src="/settings.js"></script>
   <script type="module">
     import { initSettings, openSettingsModal, toggleTheme } from '/settings.js';
     import { escapeHtml } from '/escapeHtml.js';
+    import { formatVnd, formatNumber, formatQuantity, formatLedgerDate } from '/formatters.js';
+    import { chartColor } from '/palette.js';
 
-    // ─── DOM refs ───────────────────────────────────────────
+    initSettings();
+    document.getElementById('settings-btn')?.addEventListener('click', openSettingsModal);
+    document.getElementById('theme-toggle-btn')?.addEventListener('click', toggleTheme);
+
     const form = document.getElementById('investment-form');
     const dateInput = document.getElementById('date');
     const typeInput = document.getElementById('type');
@@ -209,6 +230,7 @@
     const notesInput = document.getElementById('notes');
     const tbody = document.getElementById('transaction-list');
     const emptyState = document.getElementById('empty-state');
+    const countEl = document.getElementById('transaction-count');
     const loadingSpinner = document.getElementById('loading-spinner');
     const errorMessage = document.getElementById('error-message');
     const summarySection = document.getElementById('summary-section');
@@ -220,17 +242,8 @@
     const livePriceTime = document.getElementById('live-price-time');
     const fetchLivePriceBtn = document.getElementById('fetch-live-price-btn');
 
-    // ─── Helpers ─────────────────────────────────────────────
-    function fmt(n) {
-      return (n || 0).toLocaleString('vi-VN') + ' ₫';
-    }
-
-    function fmtQty(n) {
-      return (n || 0).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 3 });
-    }
-
     function parseNum(v) {
-      return parseFloat(v.replace(/[.,\s]/g, '')) || 0;
+      return parseFloat(String(v).replace(/[.,\s]/g, '')) || 0;
     }
 
     function showError(msg) {
@@ -242,18 +255,20 @@
       errorMessage.classList.add('d-none');
     }
 
-    // ─── Total value auto-calc ──────────────────────────────
     function recalcTotal() {
       const qty = parseFloat(quantityInput.value.replace(/,/g, '.')) || 0;
       const price = parseNum(unitPriceInput.value);
-      totalValueInput.value = qty > 0 && price > 0 ? (qty * price).toLocaleString('vi-VN') + ' ₫' : '';
+      totalValueInput.value = qty > 0 && price > 0 ? formatNumber(Math.round(qty * price)) + ' ₫' : '';
     }
     quantityInput.addEventListener('input', recalcTotal);
-    unitPriceInput.addEventListener('input', recalcTotal);
+    unitPriceInput.addEventListener('input', () => {
+      const digits = unitPriceInput.value.replace(/\D/g, '');
+      unitPriceInput.value = digits ? formatNumber(digits) : '';
+      recalcTotal();
+    });
 
-    // ─── Live price caching ──────────────────────────────────
     const PRICE_CACHE_KEY = 'expense_tracker_gold_price_cache';
-    const PRICE_CACHE_TTL = 4 * 60 * 60 * 1000; // 4 hours
+    const PRICE_CACHE_TTL = 4 * 60 * 60 * 1000;
 
     function getCachedPrice() {
       try {
@@ -261,12 +276,23 @@
         if (!raw) return null;
         const cache = JSON.parse(raw);
         if (Date.now() - cache.timestamp < PRICE_CACHE_TTL) return cache.data;
-      } catch {}
+      } catch (_) {}
       return null;
     }
 
     function setCachedPrice(data) {
-      localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify({ data, timestamp: Date.now() }));
+      try {
+        localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify({ data, timestamp: Date.now() }));
+      } catch (_) {}
+    }
+
+    function renderLivePrice(data) {
+      const buy = data && data.buy != null ? formatNumber(data.buy) : '—';
+      const sell = data && data.sell != null ? formatNumber(data.sell) : '—';
+      livePriceDisplay.textContent = 'Buy ' + buy + ' / Sell ' + sell + ' ₫';
+      livePriceDisplay.className = '';
+      const date = data && data.updatedAt ? new Date(data.updatedAt) : new Date();
+      livePriceTime.textContent = isNaN(date.getTime()) ? '' : 'Updated ' + date.toLocaleString('vi-VN');
     }
 
     async function fetchLivePrice(force) {
@@ -279,6 +305,7 @@
       const icon = fetchLivePriceBtn.querySelector('i');
       icon.className = 'bi bi-arrow-repeat live-price-spinner';
       fetchLivePriceBtn.disabled = true;
+      fetchLivePriceBtn.setAttribute('aria-busy', 'true');
 
       try {
         const resp = await fetch('/api/gold-price');
@@ -293,18 +320,12 @@
       } finally {
         icon.className = 'bi bi-arrow-repeat';
         fetchLivePriceBtn.disabled = false;
+        fetchLivePriceBtn.removeAttribute('aria-busy');
       }
-    }
-
-    function renderLivePrice(data) {
-      livePriceDisplay.textContent = 'Buy ' + data.buy.toLocaleString('vi-VN') + ' / Sell ' + data.sell.toLocaleString('vi-VN');
-      livePriceDisplay.className = '';
-      livePriceTime.textContent = new Date(data.updatedAt).toLocaleString('vi-VN');
     }
 
     fetchLivePriceBtn.addEventListener('click', () => fetchLivePrice(true));
 
-    // ─── Data fetching ───────────────────────────────────────
     async function loadData() {
       loadingSpinner.classList.remove('d-none');
       hideError();
@@ -323,36 +344,37 @@
     function render(data) {
       const { items, summary, totalInvested, totalRecovered } = data;
 
-      // Summary
       if (summary.length > 0) {
         summarySection.classList.remove('d-none');
         productCards.innerHTML = '';
-        summary.forEach(p => {
-          const avgCost = p.avgCost > 0 ? fmt(p.avgCost) : '—';
-          const col = document.createElement('div');
-          col.className = 'col-6 col-md-4 col-lg-3';
-          col.innerHTML = `
-            <div class="card text-center h-100">
-              <div class="card-body">
-                <div class="fw-semibold">${escapeHtml(p.productName)}</div>
-                <div class="h4 mb-0">${fmtQty(p.holdings)} <small class="text-muted">${escapeHtml(p.unit)}</small></div>
-                <div class="text-muted small">Avg cost: ${avgCost} / ${escapeHtml(p.unit)}</div>
-                <div class="text-muted small">${p.transactionCount} transaction(s)</div>
-              </div>
+        summary.forEach((product, index) => {
+          const avgCost = product.avgCost > 0 ? formatVnd(product.avgCost) : '—';
+          const card = document.createElement('article');
+          card.className = 'holding-card';
+          card.innerHTML = `
+            <div class="holding-head">
+              <span class="category-dot" style="background-color: ${chartColor(index)}"></span>
+              <span>${escapeHtml(product.productName)}</span>
             </div>
+            <div class="holding-quantity">${formatQuantity(product.holdings)} <small>${escapeHtml(product.unit)}</small></div>
+            <div class="holding-meta">Avg cost ${avgCost} / ${escapeHtml(product.unit)}</div>
+            <div class="holding-meta">${product.transactionCount} transaction${product.transactionCount === 1 ? '' : 's'}</div>
           `;
-          productCards.appendChild(col);
+          productCards.appendChild(card);
         });
 
-        totalInvestedEl.textContent = fmt(totalInvested);
-        totalRecoveredEl.textContent = fmt(totalRecovered);
-        netInvestedEl.textContent = fmt(totalInvested - totalRecovered);
+        totalInvestedEl.textContent = formatVnd(totalInvested);
+        totalRecoveredEl.textContent = formatVnd(totalRecovered);
+        netInvestedEl.textContent = formatVnd(totalInvested - totalRecovered);
       } else {
         summarySection.classList.add('d-none');
       }
 
-      // Table
       tbody.innerHTML = '';
+      countEl.textContent = items.length === 0
+        ? 'No transactions yet'
+        : items.length + (items.length === 1 ? ' transaction' : ' transactions') + ' recorded';
+
       if (items.length === 0) {
         emptyState.classList.remove('d-none');
         return;
@@ -361,28 +383,28 @@
 
       items.forEach(t => {
         const tr = document.createElement('tr');
+        const typeClass = t.type === 'BUY' ? 'type-buy' : 'type-sell';
         tr.innerHTML = `
-          <td>${escapeHtml(t.date)}</td>
-          <td><span class="badge ${t.type === 'BUY' ? 'bg-success' : 'bg-danger'}">${t.type}</span></td>
-          <td>${escapeHtml(t.productName)}</td>
-          <td class="text-end">${fmtQty(t.quantity)}</td>
-          <td>${escapeHtml(t.unit)}</td>
-          <td class="text-end">${fmt(t.unitPrice)}</td>
-          <td class="text-end">${fmt(t.totalValue)}</td>
-          <td>${escapeHtml(t.notes || '')}</td>
-          <td class="text-center">
-            <button class="btn btn-sm btn-outline-danger delete-btn" data-id="${t.id}" title="Delete">
-              <i class="bi bi-trash"></i>
+          <td data-label="Date">${escapeHtml(formatLedgerDate(t.date))}</td>
+          <td data-label="Type"><span class="type-pill ${typeClass}">${escapeHtml(t.type)}</span></td>
+          <td data-label="Product">${escapeHtml(t.productName)}</td>
+          <td data-label="Qty" class="text-end tabular-nums">${formatQuantity(t.quantity)}</td>
+          <td data-label="Unit">${escapeHtml(t.unit)}</td>
+          <td data-label="Unit price" class="text-end tabular-nums">${formatVnd(t.unitPrice)}</td>
+          <td data-label="Total value" class="text-end tabular-nums fw-semibold">${formatVnd(t.totalValue)}</td>
+          <td data-label="Notes">${t.notes ? escapeHtml(t.notes) : '—'}</td>
+          <td data-label="Actions" class="actions-cell text-end">
+            <button type="button" class="btn btn-sm btn-outline-danger delete-btn" data-id="${t.id}" title="Delete transaction" aria-label="Delete ${escapeHtml(t.productName)} transaction">
+              <i class="bi bi-trash" aria-hidden="true"></i>
             </button>
           </td>
         `;
         tbody.appendChild(tr);
       });
 
-      // Delete handlers
       tbody.querySelectorAll('.delete-btn').forEach(btn => {
         btn.addEventListener('click', async () => {
-          const id = parseInt(btn.dataset.id);
+          const id = parseInt(btn.dataset.id, 10);
           if (!confirm('Delete this transaction?')) return;
           try {
             const resp = await fetch('/api/investments', {
@@ -399,7 +421,6 @@
       });
     }
 
-    // ─── Form submit ─────────────────────────────────────────
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       hideError();
@@ -438,11 +459,6 @@
         showError(err.message);
       }
     });
-
-    // ─── Init ────────────────────────────────────────────────
-    initSettings();
-    document.getElementById('settings-btn')?.addEventListener('click', openSettingsModal);
-    document.getElementById('theme-toggle-btn')?.addEventListener('click', toggleTheme);
 
     dateInput.value = new Date().toISOString().split('T')[0];
     loadData();

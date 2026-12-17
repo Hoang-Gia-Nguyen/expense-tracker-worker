@@ -44,6 +44,20 @@
 | `npx wrangler d1 execute <db> --local --file=schema.sql` | Apply schema locally |
 | `npx vitest run --config vitest.ci.config.js` | CI test run (excludes UI tests) |
 
+## Development and Deployment Workflow
+
+- Before editing, inspect `git status` and preserve existing user changes and untracked files. Do not include unrelated files in commits.
+- Install dependencies with `npm ci` when reproducing CI from a clean checkout. Run `npm test` before pushing; the workflow runs the full Vitest suite, including UI and Miniflare integration tests.
+- Commit with a Conventional Commit message. Pushes to `codex/main` run tests and deploy to staging; pushes to `main` run tests and deploy to production. Pull requests targeting `codex/main` run tests only.
+- In `.github/workflows/ci-cd.yml`, both deploy jobs depend on the test job. After pushing, inspect that commit's GitHub Actions run and wait for the test and applicable deploy jobs to finish. If CI fails, read the failing job logs, fix the cause, rerun `npm test`, and push a follow-up commit. A passing local run does not confirm that the deploy succeeded.
+- Normal releases use GitHub Actions. Do not run `wrangler deploy` manually as part of this workflow; pushing the intended branch triggers the configured deployment.
+
+### GitHub Secret Injection
+
+- `wrangler.jsonc` intentionally contains `STAGING_D1_DATABASE_ID_PLACEHOLDER` and `PRODUCTION_D1_DATABASE_ID_PLACEHOLDER`. The workflow substitutes them at deploy time from the `STAGING_D1_DATABASE_ID` and `PRODUCTION_D1_DATABASE_ID` GitHub Secrets.
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are also supplied to the deploy step as GitHub Secrets.
+- Leave these placeholders in the repository. Never replace them with real IDs, print secret values, or commit generated configuration after substitution. If deployment fails during injection or authentication, check that the expected repository secrets are configured without exposing their values.
+
 ## Coding Style & Naming Conventions
 
 - **Indentation**: 2 spaces, no tabs.
@@ -59,7 +73,7 @@
 ## Testing Guidelines
 
 - **Framework**: [Vitest](https://vitest.dev/) with `jsdom` environment.
-- **Coverage**: Run `npx vitest --coverage` (provider: `v8`); `index.js` and `public/scripts.js` are the coverage targets.
+- **Coverage**: Run `npx vitest --coverage` (provider: `v8`); `index.js`, `public/scripts.js`, and `public/settings.js` are the coverage targets.
 - **Test file naming**: `*.test.js` co-located with the source file or at the project root (e.g., `index.test.js`, `static-assets.test.js`).
 - **Structure**: Use `describe` / `it` blocks with clear, descriptive names. Mock `D1_DATABASE` via `vi.fn()` — see `index.test.js` for the established pattern.
 - **Static asset tests**: Use `jsdom` to verify HTML structure and script behavior.
